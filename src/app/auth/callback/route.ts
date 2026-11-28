@@ -1,3 +1,4 @@
+import { appPath } from "@/lib/app-path";
 import { NextRequest, NextResponse } from "next/server";
 import { authMode } from "@/lib/auth/mode";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -11,8 +12,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
  */
 export async function GET(request: NextRequest) {
   const { origin, searchParams } = new URL(request.url);
-  const rawNext = searchParams.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const rawNext = searchParams.get("next") ?? appPath("/");
+  const next = rawNext.startsWith(appPath("/")) && !rawNext.startsWith("//") && !/[\\\u0000-\u001f]/.test(rawNext) ? rawNext : appPath("/");
 
   if (authMode() !== "supabase") {
     return NextResponse.redirect(`${origin}${next}`);
@@ -26,5 +27,5 @@ export async function GET(request: NextRequest) {
     console.error("OAuth callback exchange failed:", error.message);
   }
 
-  return NextResponse.redirect(`${origin}/?auth_error=1`);
+  return NextResponse.redirect(`${origin}${appPath("/")}?auth_error=1`);
 }

@@ -1,3 +1,4 @@
+import { appPath } from "@/lib/app-path";
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -16,13 +17,13 @@ const instrumentSerif = Instrument_Serif({
 export const metadata: Metadata = {
   title: "ProjectOwl — Split receipts with friends",
   description: "Scan, split, and settle receipts with friends — effortlessly.",
-  manifest: "/manifest.json",
+  manifest: appPath("/manifest.json"),
   icons: {
     icon: [
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: appPath("/icons/icon-192.png"), sizes: "192x192", type: "image/png" },
+      { url: appPath("/icons/icon-512.png"), sizes: "512x512", type: "image/png" },
     ],
-    apple: "/icons/apple-touch-icon.png",
+    apple: appPath("/icons/apple-touch-icon.png"),
   },
   appleWebApp: {
     capable: true,

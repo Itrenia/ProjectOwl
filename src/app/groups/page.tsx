@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
@@ -150,7 +152,7 @@ export default function GroupsPage() {
   const loadData = useCallback((currentUser: any) => {
     setError(null);
 
-    const groupsPromise = fetch(`/api/groups?userId=${currentUser.id}`)
+    const groupsPromise = appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -162,7 +164,7 @@ export default function GroupsPage() {
       .catch(() => setError("Failed to connect to the server"))
       .finally(() => setLoading(false));
 
-    const balancePromise = fetch(`/api/balances?userId=${currentUser.id}`)
+    const balancePromise = appFetch(`/api/balances?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setBalance(json.data);
@@ -186,7 +188,7 @@ export default function GroupsPage() {
     if (!newName.trim() || !user) return;
     setCreating(true);
     try {
-      const res = await fetch("/api/groups", {
+      const res = await appFetch("/api/groups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -214,7 +216,7 @@ export default function GroupsPage() {
   const handleReorder = async (newOrder: any[]) => {
     setIsReordering(true);
     try {
-      const res = await fetch("/api/groups/reorder", {
+      const res = await appFetch("/api/groups/reorder", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

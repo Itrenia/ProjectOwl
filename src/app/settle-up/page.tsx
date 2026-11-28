@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import ErrorDialog from "@/components/ErrorDialog";
@@ -28,7 +30,7 @@ export default function SettleUpPage() {
     }
     setUser(currentUser);
 
-    fetch(`/api/balances?userId=${currentUser.id}`)
+    appFetch(`/api/balances?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setBalance(json.data);
@@ -42,7 +44,7 @@ export default function SettleUpPage() {
     setSettling(`${fromUserId}-${toUserId}`);
 
     try {
-      const response = await fetch("/api/settlements/mark-paid", {
+      const response = await appFetch("/api/settlements/mark-paid", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fromUserId, toUserId, amount }),

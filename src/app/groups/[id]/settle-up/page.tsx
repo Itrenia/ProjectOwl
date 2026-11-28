@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -29,7 +31,7 @@ export default function GroupSettleUpPage() {
   const [dialogError, setDialogError] = useState<{ title: string; message: string } | null>(null);
 
   const loadData = useCallback((currentUser: any) => {
-    fetch(`/api/groups/${groupId}?userId=${currentUser.id}`)
+    appFetch(`/api/groups/${groupId}?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -57,7 +59,7 @@ export default function GroupSettleUpPage() {
     async (fromUserId: string, toUserId: string, amount: number) => {
       setSettling(`${fromUserId}-${toUserId}`);
       try {
-        const response = await fetch("/api/settlements/mark-paid", {
+        const response = await appFetch("/api/settlements/mark-paid", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fromUserId, toUserId, amount, groupId }),

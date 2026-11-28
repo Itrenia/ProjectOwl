@@ -17,7 +17,7 @@ export const maxDuration = 20;
  */
 export async function GET(request: NextRequest) {
   try {
-    if (authMode() === "supabase" && !(await getCurrentUser())) {
+    if (authMode() !== "mock" && !(await getCurrentUser())) {
       return unauthorized();
     }
 

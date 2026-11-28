@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveViaTelegram } from "./telegram";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
@@ -16,6 +17,9 @@ export const MOCK_SESSION_COOKIE = "mock_user_id";
 /**
  * The single source of server-verified identity.
  *
+ * - telegram mode: verifies an Owl session or an optional shared Hub session.
+ *   users.telegram_id must link to an explicitly approved existing Owl account.
+ *   Unlinked users are denied; neither login path provisions accounts.
  * - supabase mode: verifies the session JWT (`auth.getUser()` hits the auth
  *   server, it does not just decode the cookie) and maps it to an app user
  *   via users.auth_id, creating the row on first sign-in.
@@ -27,6 +31,7 @@ export const MOCK_SESSION_COOKIE = "mock_user_id";
  * Returns null when not signed in. Routes must treat null as 401.
  */
 export async function getCurrentUser(): Promise<AppUser | null> {
+  if (authMode() === "telegram") return resolveViaTelegram();
   if (authMode() === "supabase") return resolveViaSupabase();
   return resolveViaMockCookie();
 }

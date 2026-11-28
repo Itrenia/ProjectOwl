@@ -1,5 +1,7 @@
 "use client";
 
+import { appPath } from "@/lib/app-path";
+
 import BottomNav from "@/components/BottomNav";
 import SlothMark from "@/components/SlothMark";
 import DebugMenu from "@/components/DebugMenu";
@@ -79,7 +81,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleSignOut = async () => {
     await signOut();
-    window.location.href = "/";
+    window.location.href = appPath("/");
   };
 
   // Only use PageSlider for main navigation pages

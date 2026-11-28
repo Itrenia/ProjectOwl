@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
@@ -26,7 +28,7 @@ export default function HomePage() {
     setError(null);
 
     // Overall balance across all groups
-    const balancePromise = fetch(`/api/balances?userId=${currentUser.id}`)
+    const balancePromise = appFetch(`/api/balances?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setBalance(json.data);
@@ -38,7 +40,7 @@ export default function HomePage() {
     // memberBalances, so there's no follow-up per-group fetch (that was a
     // request waterfall: the ranking call couldn't start until this one
     // resolved — an extra full round trip on every homepage load).
-    const groupsPromise = fetch(`/api/groups?userId=${currentUser.id}`)
+    const groupsPromise = appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -145,7 +147,7 @@ export default function HomePage() {
                     <div className="absolute inset-0 pointer-events-none">
                       <div className="falling-gandhi">
                         {Array.from({ length: Math.min(Math.max(Math.floor(Math.abs(balance.netBalance) / 2), 6), 30) }).map((_, i) => (
-                          <img key={i} src="/gandhi.png" alt="Gandhi" className="gandhi-icon" />
+                          <img key={i} src={appPath("/gandhi.png")} alt="Gandhi" className="gandhi-icon" />
                         ))}
                       </div>
                     </div>

@@ -1,6 +1,29 @@
 import type { NextConfig } from "next";
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+if (basePath !== "" && basePath !== "/projectowl") {
+  throw new Error("NEXT_PUBLIC_BASE_PATH must be empty or /projectowl");
+}
+const hubOrigin = process.env.ITRENIA_HUB_ORIGIN;
+if (hubOrigin) {
+  const origin = new URL(hubOrigin);
+  if (origin.origin !== hubOrigin || origin.protocol !== "https:" || origin.hostname === "itrenia.com") {
+    throw new Error("ITRENIA_HUB_ORIGIN must be the direct HTTPS Hub deployment origin, not itrenia.com");
+  }
+}
+
 const nextConfig: NextConfig = {
+  basePath,
+  async rewrites() {
+    if (!hubOrigin || !basePath) return [];
+    // Keep the existing Vercel domain. Hub deploys independently on Pages.
+    // Reserve Owl's namespace, including unknown Owl paths (which should 404).
+    return { beforeFiles: [{
+      source: "/:path((?!projectowl(?:/|$)).*)",
+      destination: `${hubOrigin}/:path`,
+      basePath: false,
+    }], afterFiles: [], fallback: [] };
+  },
   /**
    * Cache-busting token for the service worker, fixed at build time.
    *

@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
@@ -23,7 +25,7 @@ export default function FriendsPage() {
     setUser(currentUser);
 
     // We fetch all users except current, with balances computed per friend
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then(async (json) => {
         if (!json.success) {
@@ -35,7 +37,7 @@ export default function FriendsPage() {
         // Compute balance for each friend
         const friendsWithBalance = await Promise.all(
           allUsers.map(async (friend: any) => {
-            const balanceResp = await fetch(`/api/balances?userId=${currentUser.id}`);
+            const balanceResp = await appFetch(`/api/balances?userId=${currentUser.id}`);
             const balanceJson = await balanceResp.json();
             if (balanceJson.success) {
               const perPerson = balanceJson.data.perPerson || [];

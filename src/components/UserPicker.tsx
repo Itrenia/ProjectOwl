@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import UserAvatar from "./UserAvatar";
 
@@ -44,7 +46,7 @@ export default function UserPicker({
       setLoading(false);
       return;
     }
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {

@@ -1,7 +1,8 @@
+import { appFetch } from "@/lib/app-path";
 /**
  * Client-side session helpers.
  *
- * The server session (Supabase cookie or mock dev cookie) is the source of
+ * The server session (Hub, Supabase, or mock dev cookie) is the source of
  * truth — `fetchSessionUser()` resolves it via GET /api/auth/me and caches the
  * result in sessionStorage so pages can read it synchronously with
  * `getSessionUser()`. AppShell calls fetchSessionUser() before rendering any
@@ -38,7 +39,7 @@ export function getSessionUser(): SessionUser | null {
  */
 export async function fetchSessionUser(): Promise<SessionUser | null> {
   try {
-    const res = await fetch("/api/auth/me");
+    const res = await appFetch("/api/auth/me");
     const json = await res.json();
     const user: SessionUser | null = json.success ? json.data : null;
     if (typeof window !== "undefined") {
@@ -53,11 +54,15 @@ export async function fetchSessionUser(): Promise<SessionUser | null> {
 
 /** Sign out of whichever session is active, then clear the cache. */
 export async function signOut(): Promise<void> {
-  if (authMode() === "supabase") {
+  if (authMode() === "telegram") {
+    // Clear Owl and any configured shared Hub session together.
+    const response = await appFetch("/api/auth/telegram/logout", { method: "POST" });
+    if (!response.ok) throw new Error("Could not sign out");
+  } else if (authMode() === "supabase") {
     const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
     await createSupabaseBrowserClient().auth.signOut();
   } else {
-    await fetch("/api/auth/session", { method: "DELETE" });
+    await appFetch("/api/auth/session", { method: "DELETE" });
   }
   clearSession();
 }
