@@ -9,6 +9,7 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (process.env.NEXT_PUBLIC_AUTH_MODE === "telegram") return NextResponse.next();
   const mockMode = process.env.NEXT_PUBLIC_AUTH_MODE === "mock" || !url || !anonKey;
   if (mockMode) return NextResponse.next();
 

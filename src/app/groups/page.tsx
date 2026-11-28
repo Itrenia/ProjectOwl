@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
@@ -150,7 +152,7 @@ export default function GroupsPage() {
   const loadData = useCallback((currentUser: any) => {
     setError(null);
 
-    const groupsPromise = fetch(`/api/groups?userId=${currentUser.id}`)
+    const groupsPromise = appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -162,7 +164,7 @@ export default function GroupsPage() {
       .catch(() => setError("Failed to connect to the server"))
       .finally(() => setLoading(false));
 
-    const balancePromise = fetch(`/api/balances?userId=${currentUser.id}`)
+    const balancePromise = appFetch(`/api/balances?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setBalance(json.data);
@@ -186,7 +188,7 @@ export default function GroupsPage() {
     if (!newName.trim() || !user) return;
     setCreating(true);
     try {
-      const res = await fetch("/api/groups", {
+      const res = await appFetch("/api/groups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -214,7 +216,7 @@ export default function GroupsPage() {
   const handleReorder = async (newOrder: any[]) => {
     setIsReordering(true);
     try {
-      const res = await fetch("/api/groups/reorder", {
+      const res = await appFetch("/api/groups/reorder", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -266,7 +268,7 @@ export default function GroupsPage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-full flex items-center justify-center p-4">
         <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
       </main>
     );
@@ -274,13 +276,15 @@ export default function GroupsPage() {
 
   return (
     <PullToRefresh onRefresh={() => loadData(user)}>
-    <main className="min-h-dvh px-4 pt-6 pb-24 max-w-lg mx-auto">
+    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto">
       {/* The full balance card lives on Home; repeating it here pushed the
           groups themselves below the fold. One line carries the same net. */}
       <div className="flex items-start justify-between gap-3 mb-6">
         <div className="min-w-0">
           <h1 className="text-title1 font-bold text-ink">Your groups</h1>
-          {balance && (
+          {/* Scoped to browsing: the all-groups net says nothing about the
+              group being created, so it hides while the form is open (#63). */}
+          {balance && !showCreate && (
             <p className="text-subhead text-ink-muted mt-0.5">
               Net across all groups{" "}
               <span

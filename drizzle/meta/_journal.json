@@ -43,6 +43,13 @@
       "when": 1786526942130,
       "tag": "0005_harsh_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795788592390,
+      "tag": "0006_telegram_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { appFetch } from "@/lib/app-path";
 /**
  * Client-side entry point for a receipt scan.
  *
@@ -70,7 +71,7 @@ export async function scanReceipt(file: File): Promise<ScanOutcome> {
 
   let res: Response;
   try {
-    res = await fetch("/api/receipts/extract", {
+    res = await appFetch("/api/receipts/extract", {
       method: "POST",
       body: formData,
       signal:

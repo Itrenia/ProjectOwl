@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -63,7 +65,7 @@ export default function GroupDetailPage() {
   }, [loading, group]);
 
   const loadData = useCallback((currentUser: any) => {
-    fetch(`/api/groups/${groupId}?userId=${currentUser.id}`)
+    appFetch(`/api/groups/${groupId}?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setGroup(json.data);
@@ -71,7 +73,7 @@ export default function GroupDetailPage() {
       })
       .catch(() => setError("Failed to connect to the server"));
 
-    fetch(`/api/transactions?userId=${currentUser.id}&groupId=${groupId}`)
+    appFetch(`/api/transactions?userId=${currentUser.id}&groupId=${groupId}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setTransactions(json.data);
@@ -100,7 +102,7 @@ export default function GroupDetailPage() {
       setTransactions((rows) => rows.filter((t) => t.id !== id));
       tapHeavy();
       try {
-        const res = await fetch(`/api/transactions?id=${id}`, { method: "DELETE" });
+        const res = await appFetch(`/api/transactions?id=${id}`, { method: "DELETE" });
         const json = await res.json();
         if (!json.success) {
           setTransactions(previous);
@@ -120,7 +122,7 @@ export default function GroupDetailPage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-full flex items-center justify-center p-4">
         <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
       </main>
     );
@@ -128,7 +130,7 @@ export default function GroupDetailPage() {
 
   if (loading) {
     return (
-      <main className="min-h-dvh flex items-center justify-center">
+      <main className="min-h-full flex items-center justify-center">
         <div className="animate-spin w-8 h-8 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
       </main>
     );
@@ -136,7 +138,7 @@ export default function GroupDetailPage() {
 
   if (!group) {
     return (
-      <main className="min-h-dvh flex flex-col items-center justify-center p-4 gap-3">
+      <main className="min-h-full flex flex-col items-center justify-center p-4 gap-3">
         <p className="text-sm text-ink-muted">{error || "Group not found"}</p>
         <Link href="/groups" className="text-sm font-medium text-[var(--primary)]">
           ← Back to groups
@@ -148,7 +150,7 @@ export default function GroupDetailPage() {
   return (
     <main
       ref={mainRef}
-      className="min-h-dvh px-4 pt-6 max-w-lg mx-auto animate-slide-in-right content-with-floating-nav"
+      className="min-h-full px-4 pt-6 max-w-lg mx-auto animate-slide-in-right content-with-floating-nav"
     >
       <Link href="/groups" className="text-sm text-ink-muted hover:text-ink mb-4 block">
         ← Groups
@@ -457,7 +459,7 @@ function MembersSheet({
 
   useEffect(() => {
     if (!isMock) return;
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setAllUsers(json.data);
@@ -472,7 +474,7 @@ function MembersSheet({
     if (toAdd.length === 0) return;
     setAdding(true);
     try {
-      const res = await fetch(`/api/groups/${group.id}/members`, {
+      const res = await appFetch(`/api/groups/${group.id}/members`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userIds: toAdd }),
@@ -496,7 +498,7 @@ function MembersSheet({
     setAdding(true);
     setAddedName(null);
     try {
-      const res = await fetch(`/api/groups/${group.id}/members`, {
+      const res = await appFetch(`/api/groups/${group.id}/members`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
@@ -521,13 +523,13 @@ function MembersSheet({
   const copyInviteLink = async () => {
     setInviteBusy(true);
     try {
-      const res = await fetch(`/api/groups/${group.id}/invites`, { method: "POST" });
+      const res = await appFetch(`/api/groups/${group.id}/invites`, { method: "POST" });
       const json = await res.json();
       if (!json.success) {
         setDialogError({ title: "Invite failed", message: json.error || "Failed to create invite link" });
         return;
       }
-      const url = `${window.location.origin}${json.data.path}`;
+      const url = `${window.location.origin}${appPath(json.data.path)}`;
       try {
         await navigator.clipboard.writeText(url);
         setInviteCopied(true);

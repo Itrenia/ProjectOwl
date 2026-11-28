@@ -16,6 +16,8 @@ export const users = pgTable("users", {
   // Supabase auth identity (auth.users.id UUID). Nullable: seeded/mock users
   // and legacy rows have no auth identity; set on first OAuth sign-in.
   authId: uuid("auth_id").unique(),
+  // Stable Telegram identity verified by OIDC or Hub; never match by name/username.
+  telegramId: text("telegram_id").unique(),
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 });
 

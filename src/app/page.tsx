@@ -1,8 +1,10 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import UserAvatar from "@/components/UserAvatar";
+import AccountButton from "@/components/AccountButton";
 import GroupPickerWheel from "@/components/GroupPickerWheel";
 import PullToRefresh from "@/components/PullToRefresh";
 import PaidStamp from "@/components/PaidStamp";
@@ -26,7 +28,7 @@ export default function HomePage() {
     setError(null);
 
     // Overall balance across all groups
-    const balancePromise = fetch(`/api/balances?userId=${currentUser.id}`)
+    const balancePromise = appFetch(`/api/balances?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setBalance(json.data);
@@ -38,7 +40,7 @@ export default function HomePage() {
     // memberBalances, so there's no follow-up per-group fetch (that was a
     // request waterfall: the ranking call couldn't start until this one
     // resolved — an extra full round trip on every homepage load).
-    const groupsPromise = fetch(`/api/groups?userId=${currentUser.id}`)
+    const groupsPromise = appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -73,7 +75,7 @@ export default function HomePage() {
 
   if (loading) {
     return (
-      <main className="min-h-dvh flex items-center justify-center">
+      <main className="min-h-full flex items-center justify-center">
         <div className="animate-spin w-8 h-8 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
       </main>
     );
@@ -87,13 +89,15 @@ export default function HomePage() {
 
   return (
     <PullToRefresh onRefresh={() => loadData(user)}>
-    <main className="min-h-dvh px-4 pt-2 pb-24 max-w-lg mx-auto">
-      {/* Greeting */}
+    <main className="min-h-full px-4 pt-2 max-w-lg mx-auto">
+      {/* Greeting. The avatar was decoration; now it's the way into the
+          account, which is the only place Sign out lives since the app
+          header was removed. */}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-3xl font-bold text-ink-muted">Hello, {user.name}</h1>
         </div>
-        <UserAvatar name={user.name} size="md" />
+        <AccountButton user={user} />
       </div>
 
       {/* Error banner */}
@@ -145,7 +149,7 @@ export default function HomePage() {
                     <div className="absolute inset-0 pointer-events-none">
                       <div className="falling-gandhi">
                         {Array.from({ length: Math.min(Math.max(Math.floor(Math.abs(balance.netBalance) / 2), 6), 30) }).map((_, i) => (
-                          <img key={i} src="/gandhi.png" alt="Gandhi" className="gandhi-icon" />
+                          <img key={i} src={appPath("/gandhi.png")} alt="Gandhi" className="gandhi-icon" />
                         ))}
                       </div>
                     </div>

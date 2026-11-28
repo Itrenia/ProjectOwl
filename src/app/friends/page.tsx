@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
@@ -23,7 +25,7 @@ export default function FriendsPage() {
     setUser(currentUser);
 
     // We fetch all users except current, with balances computed per friend
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then(async (json) => {
         if (!json.success) {
@@ -35,7 +37,7 @@ export default function FriendsPage() {
         // Compute balance for each friend
         const friendsWithBalance = await Promise.all(
           allUsers.map(async (friend: any) => {
-            const balanceResp = await fetch(`/api/balances?userId=${currentUser.id}`);
+            const balanceResp = await appFetch(`/api/balances?userId=${currentUser.id}`);
             const balanceJson = await balanceResp.json();
             if (balanceJson.success) {
               const perPerson = balanceJson.data.perPerson || [];
@@ -54,14 +56,14 @@ export default function FriendsPage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-full flex items-center justify-center p-4">
         <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
       </main>
     );
   }
 
   return (
-    <main className="min-h-dvh px-4 pt-6 pb-24 max-w-lg mx-auto">
+    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto">
       <h1 className="text-xl font-bold text-ink mb-6">Friends</h1>
 
       {/* Error banner */}

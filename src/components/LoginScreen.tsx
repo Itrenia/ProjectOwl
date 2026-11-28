@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import { authMode } from "@/lib/auth/mode";
@@ -8,6 +10,7 @@ import { authMode } from "@/lib/auth/mode";
  * Signed-out screen. Mode-aware:
  * - mock (local dev): pick a seeded user (or create one) — sets the dev
  *   session cookie via POST /api/auth/session.
+ * - telegram: standalone Telegram login or shared Hub session; invite-only.
  * - supabase (staging/prod): "Continue with Google" via Supabase OAuth.
  */
 export default function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
@@ -16,12 +19,37 @@ export default function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) 
       <div className="text-5xl mb-4">🦉</div>
       <h1 className="text-2xl font-bold text-ink mb-2">ProjectOwl</h1>
 
-      {authMode() === "supabase" ? (
+      {authMode() === "telegram" ? (
+        <TelegramLogin />
+      ) : authMode() === "supabase" ? (
         <GoogleLogin />
       ) : (
         <MockUserPicker onSignedIn={onSignedIn} />
       )}
     </main>
+  );
+}
+
+function TelegramLogin() {
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("auth_error");
+    if (code === "not_invited") setError("Your Telegram account is not approved for Project Owl. Ask the owner to link your invited account.");
+    else if (code === "configuration") setError("Telegram sign-in is not configured yet. Please contact the owner.");
+    else if (code) setError("Telegram sign-in could not be completed. Please try again.");
+  }, []);
+  const signIn = () => {
+    const returnTo = window.location.pathname + window.location.search;
+    window.location.href = `${appPath("/api/auth/telegram/start")}?next=${encodeURIComponent(returnTo)}`;
+  };
+  return (
+    <>
+      <p className="text-sm text-ink-muted mb-8">Project Owl is invite-only. Ask the owner to link your Telegram account before signing in.</p>
+      <button onClick={signIn} className="px-6 py-3 bg-surface-raised border border-[var(--border)] rounded-xl text-sm font-semibold">
+        Continue with Telegram
+      </button>
+      {error && <p role="alert" className="mt-4 text-sm text-negative">{error}</p>}
+    </>
   );
 }
 
@@ -39,7 +67,7 @@ function GoogleLogin() {
       // (e.g. /join/[token] invites) land back where the user started.
       const next = window.location.pathname + window.location.search;
       const redirectTo =
-        `${window.location.origin}/auth/callback` +
+        `${window.location.origin}${appPath("/auth/callback")}` +
         (next !== "/" ? `?next=${encodeURIComponent(next)}` : "");
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -91,7 +119,7 @@ function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setUsers(json.data);
@@ -104,7 +132,7 @@ function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/session", {
+      const res = await appFetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId }),
@@ -124,7 +152,7 @@ function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/users", {
+      const res = await appFetch("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newName.trim(), email: newEmail.trim() }),

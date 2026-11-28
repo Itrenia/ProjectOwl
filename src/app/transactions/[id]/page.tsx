@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import UserAvatar from "@/components/UserAvatar";
@@ -29,7 +31,7 @@ export default function TransactionDetailPage() {
     }
     setUser(currentUser);
 
-    fetch(`/api/transactions?id=${params.id}&userId=${currentUser.id}`)
+    appFetch(`/api/transactions?id=${params.id}&userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success && json.data) {
@@ -47,12 +49,15 @@ export default function TransactionDetailPage() {
 
   const handleDelete = useCallback(async () => {
     try {
-      const response = await fetch(`/api/transactions?id=${params.id}`, {
+      const response = await appFetch(`/api/transactions?id=${params.id}`, {
         method: "DELETE",
       });
       const json = await response.json();
       if (json.success) {
-        router.push("/transactions");
+        // Land somewhere that still exists: the group ledger the expense
+        // belongs to, or home for non-group transactions. replace() so Back
+        // never returns to the deleted record's now-404 detail route.
+        router.replace(tx?.groupId ? `/groups/${tx.groupId}` : "/");
         return;
       }
       setDialogError({
@@ -66,11 +71,11 @@ export default function TransactionDetailPage() {
       });
     }
     setShowDeleteDialog(false);
-  }, [params.id, router]);
+  }, [params.id, router, tx]);
 
   if (loading) {
     return (
-      <main className="min-h-dvh flex items-center justify-center">
+      <main className="min-h-full flex items-center justify-center">
         <div className="animate-spin w-8 h-8 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
       </main>
     );
@@ -78,7 +83,7 @@ export default function TransactionDetailPage() {
 
   if (!tx) {
     return (
-      <main className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-full flex items-center justify-center p-4">
         <p className="text-sm text-negative">{error || "Transaction not found"}</p>
         {error && (
           <button
@@ -112,7 +117,7 @@ export default function TransactionDetailPage() {
     !isPayer && !isPayment && tx.userShare > 0 && splitAcrossPayers;
 
   return (
-    <main className="min-h-dvh px-4 pt-6 max-w-lg mx-auto animate-slide-in-right content-with-floating-nav">
+    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto animate-slide-in-right content-with-floating-nav">
       {/* Back */}
       <button
         onClick={() => router.back()}
@@ -242,7 +247,7 @@ export default function TransactionDetailPage() {
       <div className="space-y-2">
         {youOwe && tx.groupId && (
           <a
-            href={`/payments/new?groupId=${tx.groupId}&toUserId=${tx.paidByUserId}&amount=${tx.userShare}`}
+            href={appPath(`/payments/new?groupId=${tx.groupId}&toUserId=${tx.paidByUserId}&amount=${tx.userShare}`)}
             className="block w-full px-4 py-2.5 text-center text-sm font-semibold text-white rounded-xl backdrop-blur-sm pressable"
             style={{
               background: 'var(--color-blueberry-600)',
@@ -257,7 +262,7 @@ export default function TransactionDetailPage() {
         {/* Several people paid, so this share is owed to more than one of them. */}
         {owesAcrossPayers && tx.groupId && (
           <a
-            href={`/groups/${tx.groupId}/settle-up`}
+            href={appPath(`/groups/${tx.groupId}/settle-up`)}
             className="block w-full px-4 py-3 text-center rounded-xl pressable"
             style={{
               background: "var(--color-surface)",

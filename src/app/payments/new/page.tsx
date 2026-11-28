@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import UserAvatar from "@/components/UserAvatar";
@@ -64,7 +66,7 @@ export default function NewPaymentPage() {
       setAmount(Math.round(requestedAmount * 100) / 100);
     }
 
-    fetch(`/api/groups?userId=${currentUser.id}`)
+    appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
@@ -86,7 +88,7 @@ export default function NewPaymentPage() {
   useEffect(() => {
     if (!user || !selectedGroupId) return;
     setPlan([]);
-    fetch(`/api/groups/${selectedGroupId}?userId=${user.id}`)
+    appFetch(`/api/groups/${selectedGroupId}?userId=${user.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setPlan(json.data.transferPlan ?? []);
@@ -114,7 +116,7 @@ export default function NewPaymentPage() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch("/api/transactions", {
+      const response = await appFetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -139,11 +141,11 @@ export default function NewPaymentPage() {
         if (clearsGroup) {
           setCelebrating(true);
           setTimeout(() => {
-            window.location.href = "/activity";
+            window.location.href = appPath("/activity");
           }, 2200);
           return;
         }
-        window.location.href = "/activity";
+        window.location.href = appPath("/activity");
       } else {
         setDialogError({
           title: "Payment failed",
@@ -159,7 +161,7 @@ export default function NewPaymentPage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-full flex items-center justify-center p-4">
         <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
       </main>
     );
@@ -185,7 +187,7 @@ export default function NewPaymentPage() {
 
   return (
     <main
-      className={`min-h-dvh px-4 pt-6 max-w-lg mx-auto transition-all duration-700 ease-out content-with-floating-nav ${
+      className={`min-h-full px-4 pt-6 max-w-lg mx-auto transition-all duration-700 ease-out content-with-floating-nav ${
         isMounted ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'
       }`}
     >
@@ -216,7 +218,7 @@ export default function NewPaymentPage() {
             Payments happen within a group — you&apos;re not in any yet.
           </p>
           <button
-            onClick={() => (window.location.href = "/groups")}
+            onClick={() => (window.location.href = appPath("/groups"))}
             className="text-sm font-medium text-[var(--primary)]"
           >
             Create a group first →
