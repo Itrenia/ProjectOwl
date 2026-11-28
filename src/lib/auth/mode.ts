@@ -1,6 +1,7 @@
 /**
  * Which auth mode is the app running in?
  *
+ * - "telegram" — Owl Telegram session, or optional shared Itrenia Hub cookie.
  * - "mock"     — local dev: identity comes from the `mock_user_id` dev cookie,
  *                resolved against the seeded users table. No Supabase involved.
  * - "supabase" — staging/production: identity is a verified Supabase session
@@ -16,9 +17,10 @@
  * is cosmetic (which login UI to render); the authoritative check is always
  * server-side in getCurrentUser().
  */
-export type AuthMode = "supabase" | "mock";
+export type AuthMode = "supabase" | "mock" | "telegram";
 
 export function authMode(): AuthMode {
+  if (process.env.NEXT_PUBLIC_AUTH_MODE === "telegram") return "telegram";
   if (process.env.NEXT_PUBLIC_AUTH_MODE === "mock") return "mock";
   if (process.env.NEXT_PUBLIC_SUPABASE_URL) return "supabase";
   return "mock"; // safe default for local dev

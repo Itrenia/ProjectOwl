@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { appPath } from "@/lib/app-path";
 import BottomSheet from "@/components/BottomSheet";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import UserAvatar from "@/components/UserAvatar";
@@ -62,7 +63,7 @@ export default function AccountButton({ user }: { user: SessionUser }) {
     setConfirming(false);
     setOpen(false);
     await signOut();
-    window.location.href = "/";
+    window.location.href = appPath("/");
   };
 
   return (

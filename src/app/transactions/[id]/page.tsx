@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import UserAvatar from "@/components/UserAvatar";
@@ -29,7 +31,7 @@ export default function TransactionDetailPage() {
     }
     setUser(currentUser);
 
-    fetch(`/api/transactions?id=${params.id}&userId=${currentUser.id}`)
+    appFetch(`/api/transactions?id=${params.id}&userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success && json.data) {
@@ -47,7 +49,7 @@ export default function TransactionDetailPage() {
 
   const handleDelete = useCallback(async () => {
     try {
-      const response = await fetch(`/api/transactions?id=${params.id}`, {
+      const response = await appFetch(`/api/transactions?id=${params.id}`, {
         method: "DELETE",
       });
       const json = await response.json();
@@ -245,7 +247,7 @@ export default function TransactionDetailPage() {
       <div className="space-y-2">
         {youOwe && tx.groupId && (
           <a
-            href={`/payments/new?groupId=${tx.groupId}&toUserId=${tx.paidByUserId}&amount=${tx.userShare}`}
+            href={appPath(`/payments/new?groupId=${tx.groupId}&toUserId=${tx.paidByUserId}&amount=${tx.userShare}`)}
             className="block w-full px-4 py-2.5 text-center text-sm font-semibold text-white rounded-xl backdrop-blur-sm pressable"
             style={{
               background: 'var(--color-blueberry-600)',
@@ -260,7 +262,7 @@ export default function TransactionDetailPage() {
         {/* Several people paid, so this share is owed to more than one of them. */}
         {owesAcrossPayers && tx.groupId && (
           <a
-            href={`/groups/${tx.groupId}/settle-up`}
+            href={appPath(`/groups/${tx.groupId}/settle-up`)}
             className="block w-full px-4 py-3 text-center rounded-xl pressable"
             style={{
               background: "var(--color-surface)",

@@ -1,5 +1,7 @@
 "use client";
 
+import { appPath } from "@/lib/app-path";
+
 import { useEffect } from "react";
 
 /**
@@ -47,7 +49,7 @@ export default function Error({
         </button>
         <button
           onClick={() => {
-            window.location.href = "/";
+            window.location.href = appPath("/");
           }}
           className="px-5 py-2.5 text-sm font-medium rounded-xl border border-[var(--border)] text-ink-muted"
         >

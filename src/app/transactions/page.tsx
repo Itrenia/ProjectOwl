@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import TransactionCard from "@/components/TransactionCard";
@@ -31,7 +33,7 @@ export default function TransactionsPage() {
     setPayees([currentUser.id]);
 
     // Load all users for filter dropdowns
-    fetch("/api/users")
+    appFetch("/api/users")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setUsers(json.data);
@@ -47,7 +49,7 @@ export default function TransactionsPage() {
     if (payer) params.set("payer", payer);
     if (payees.length > 0) params.set("payees", payees.join(","));
 
-    fetch(`/api/transactions?${params}`)
+    appFetch(`/api/transactions?${params}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setTransactions(json.data);
@@ -64,7 +66,7 @@ export default function TransactionsPage() {
     setTransactions((rows) => rows.filter((t) => t.id !== id));
     tapHeavy();
     try {
-      const res = await fetch(`/api/transactions?id=${id}`, { method: "DELETE" });
+      const res = await appFetch(`/api/transactions?id=${id}`, { method: "DELETE" });
       const json = await res.json();
       if (!json.success) {
         setTransactions(previous);

@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useCallback } from "react";
 import { usePathname } from "next/navigation";
 import ErrorDialog from "@/components/ErrorDialog";
@@ -113,11 +115,11 @@ export default function DebugMenu() {
 
     if (action === "Delete all transactions") {
       if (!confirm("Delete ALL transactions?")) return;
-      await fetch("/api/debug?action=delete-all-transactions", { method: "POST" });
+      await appFetch("/api/debug?action=delete-all-transactions", { method: "POST" });
       window.location.reload();
     } else if (action === "Full database reset") {
       if (!confirm("Reset entire database? This will delete everything.")) return;
-      await fetch("/api/debug?action=reset", { method: "POST" });
+      await appFetch("/api/debug?action=reset", { method: "POST" });
       window.location.reload();
     }
   }, []);
@@ -170,7 +172,7 @@ export default function DebugMenu() {
                 ))}
               </div>
               <a
-                href="/debug"
+                href={appPath("/debug")}
                 className="block text-xs text-blue-600 hover:bg-blue-50 px-2 py-1.5 rounded-md mt-1 transition-colors"
               >
                 Go to full debug page →

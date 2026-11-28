@@ -19,13 +19,13 @@ export async function GET() {
     const user = await t.time("auth", () => getCurrentUser());
     return NextResponse.json(
       { success: true, data: user, _timing: t.toJSON() },
-      { headers: t.headers() }
+      { headers: { ...t.headers(), "Cache-Control": "no-store" } }
     );
   } catch (err) {
     console.error("GET /api/auth/me error:", err);
     return NextResponse.json<ApiErrorResponse>(
       apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

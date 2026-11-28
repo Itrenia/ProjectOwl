@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -26,7 +28,7 @@ export default function JoinPage() {
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/invites/${token}`)
+    appFetch(`/api/invites/${token}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setPreview(json.data);
@@ -41,7 +43,7 @@ export default function JoinPage() {
     setJoining(true);
     setError(null);
     try {
-      const res = await fetch(`/api/invites/${token}`, { method: "POST" });
+      const res = await appFetch(`/api/invites/${token}`, { method: "POST" });
       const json = await res.json();
       if (json.success) {
         router.push(`/groups/${json.data.groupId}`);

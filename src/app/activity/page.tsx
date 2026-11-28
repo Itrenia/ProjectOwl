@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
@@ -24,7 +26,7 @@ export default function ActivityPage() {
 
   const loadData = useCallback((currentUser: { id: string }) => {
     setError(null);
-    return fetch(`/api/activities?userId=${currentUser.id}`)
+    return appFetch(`/api/activities?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setActivities(json.data);

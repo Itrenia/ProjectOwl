@@ -17,7 +17,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:migrate:deploy": "tsx scripts/db-migrate-deploy.ts",
-    "db:seed": "tsx scripts/db-seed.ts"
+    "db:seed": "tsx scripts/db-seed.ts",
+    "test:hub-auth": "tsx --test scripts/run-hub-auth-tests.ts",
+    "test:telegram-login": "tsx --test scripts/run-telegram-login-tests.ts"
   },
   "dependencies": {
     "@react-spring/web": "^10.1.2",
@@ -25,6 +27,7 @@
     "@supabase/supabase-js": "^2.110.8",
     "@vercel/speed-insights": "^2.0.0",
     "drizzle-orm": "^0.45.2",
+    "jose": "^6.2.18",
     "next": "^15.2.0",
     "postgres": "^3.4.9",
     "react": "^19.0.0",

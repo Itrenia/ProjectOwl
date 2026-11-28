@@ -1,3 +1,4 @@
+import { appFetch } from "@/lib/app-path";
 /**
  * fetch() wrapper that reconstructs the client → server latency breakdown.
  *
@@ -22,7 +23,7 @@ interface TimedBody {
 }
 
 export async function timedFetch<T = unknown>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await appFetch(url, init);
   const json: T & TimedBody = await res.json();
 
   if (DEBUG_UI && typeof performance !== "undefined") {

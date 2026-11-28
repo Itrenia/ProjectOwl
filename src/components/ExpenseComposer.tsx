@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, appPath } from "@/lib/app-path";
+
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getSessionUser } from "@/lib/session";
@@ -92,7 +94,7 @@ export default function ExpenseComposer() {
     // total whenever it changes (see the effect below).
     setPayers({ [currentUser.id]: 0 });
 
-    fetch(`/api/groups?userId=${currentUser.id}`)
+    appFetch(`/api/groups?userId=${currentUser.id}`)
       .then((r) => r.json())
       .then((json) => {
         if (!json.success) return;
@@ -325,7 +327,7 @@ export default function ExpenseComposer() {
     setSaving(true);
     tapMedium();
     try {
-      const res = await fetch("/api/transactions", {
+      const res = await appFetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -356,7 +358,7 @@ export default function ExpenseComposer() {
       });
       const json = await res.json();
       if (json.success) {
-        window.location.href = "/activity";
+        window.location.href = appPath("/activity");
         return;
       }
       tapError();

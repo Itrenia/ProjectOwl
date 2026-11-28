@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/app-path";
+
 import { useState, useEffect } from "react";
 import SimplifyTestViz from "@/components/SimplifyTestViz";
 
@@ -18,7 +20,7 @@ export default function DebugPage() {
 
   const fetchData = () => {
     setLoading(true);
-    fetch("/api/debug")
+    appFetch("/api/debug")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setData(json.data);
@@ -29,7 +31,7 @@ export default function DebugPage() {
 
   const runSimplifyTests = () => {
     setTestsLoading(true);
-    fetch("/api/debug/simplify-tests")
+    appFetch("/api/debug/simplify-tests")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setTests(json.data);
@@ -40,7 +42,7 @@ export default function DebugPage() {
 
   const runAllocationTests = () => {
     setAllocLoading(true);
-    fetch("/api/debug/allocation-tests")
+    appFetch("/api/debug/allocation-tests")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setAllocTests(json.data);
@@ -51,7 +53,7 @@ export default function DebugPage() {
 
   const runSettlementTests = () => {
     setSettleLoading(true);
-    fetch("/api/debug/settlement-tests")
+    appFetch("/api/debug/settlement-tests")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setSettleTests(json.data);
@@ -69,13 +71,13 @@ export default function DebugPage() {
 
   const handleDeleteAll = async () => {
     if (!confirm("Delete ALL transactions?")) return;
-    await fetch("/api/debug?action=delete-all-transactions", { method: "POST" });
+    await appFetch("/api/debug?action=delete-all-transactions", { method: "POST" });
     fetchData();
   };
 
   const handleReset = async () => {
     if (!confirm("Reset entire database?")) return;
-    await fetch("/api/debug?action=reset", { method: "POST" });
+    await appFetch("/api/debug?action=reset", { method: "POST" });
     fetchData();
   };
 
