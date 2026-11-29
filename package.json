@@ -18,6 +18,7 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:migrate:deploy": "tsx scripts/db-migrate-deploy.ts",
     "db:seed": "tsx scripts/db-seed.ts",
+    "test:cloudflare-routing": "node --test cloudflare/projectowl-proxy/worker.test.mjs && tsx --test scripts/run-cloudflare-routing-tests.ts",
     "test:hub-auth": "tsx --test scripts/run-hub-auth-tests.ts",
     "test:telegram-login": "tsx --test scripts/run-telegram-login-tests.ts"
   },

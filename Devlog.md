@@ -1,5 +1,37 @@
 # ProjectOwl — Devlog
 
+## 2026-11-29 — Prepare Cloudflare routing for shared Hub login
+
+### Done
+- Added a standalone Cloudflare Worker for the public `/projectowl` namespace,
+  targeting the confirmed production alias `project-owl-staging.vercel.app`.
+  It streams bodies, preserves cookies and Origin, overwrites forwarded host
+  headers, returns redirects without following them, and maps Vercel redirects
+  back to the public hostname. Proxy responses are not shared-cacheable.
+- Hub-only login now uses `APP_ORIGIN` for its redirect so Vercel's request host
+  cannot send the browser to the wrong Hub hostname.
+- Added dashboard cutover, verification and rollback instructions. The Worker
+  config ships without live routes. No domain, environment or database changes
+  are performed by this code change.
+
+### Architecture decisions
+- Hub is served directly by Cloudflare Pages; only Owl passes through the
+  Worker. The existing Vercel root rewrite remains an alternative/fallback.
+- Hub-only login removes Owl's standalone Telegram credentials at cutover,
+  avoiding an old standalone identity taking precedence over the Hub identity.
+  Hub verifies its own signing secret via `/api/session`; Owl retains its
+  explicit Telegram-ID-to-existing-account mapping and its own database.
+
+### Verification
+- Added tests for host/path boundaries, upload and cookie forwarding, redirect
+  handling, uncached errors and Hub login behind the Vercel hostname.
+- Routing 7/7, Hub auth 6/6 and Telegram login 8/8 passed. The `/projectowl`
+  production build (including type checking) and Worker dry-run packaging passed.
+- Exercised the proxy against the local production Next server: prefixed home
+  and assets, anonymous data denial, public Hub redirect, three logout cookies
+  and cross-origin logout rejection all passed. No production data was used.
+- Live authenticated browser login through the Worker remains a cutover check.
+
 ## 2026-11-28 — Reconcile UI fixes with master for PR #96
 
 ### Fixed
