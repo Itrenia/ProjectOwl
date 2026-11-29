@@ -44,6 +44,9 @@ jobs:
       - name: Test - Hub Sessions and Account Linking
         run: npm run test:hub-auth
 
+      - name: Test - Cloudflare Routing
+        run: npm run test:cloudflare-routing
+
       - name: Test - Security and Settlement Migrations
         run: |
           npm run test:security

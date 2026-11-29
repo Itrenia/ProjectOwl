@@ -1,5 +1,9 @@
 # Itrenia Hub and Project Owl shared login
 
+For the selected deployment with Hub directly on Cloudflare Pages and Owl behind
+a Cloudflare Worker, use the [Cloudflare cutover steps](../cloudflare/projectowl-proxy/README.md).
+The Vercel-fronted routing below is an alternative, not that cutover sequence.
+
 For Owl running independently at `https://itrenia.com` today, follow
 [the standalone Telegram setup](./telegram-standalone-setup.md). The shared-host
 layout below is optional and can be enabled later.
