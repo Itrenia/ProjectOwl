@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   // Preserve Hub-only deployments; standalone login is optional there.
   if (!process.env.TELEGRAM_CLIENT_ID && !process.env.TELEGRAM_CLIENT_SECRET &&
       process.env.ITRENIA_HUB_ORIGIN && process.env.NEXT_PUBLIC_BASE_PATH) {
-    const url = new URL("/auth/login", request.url);
+    const url = new URL("/auth/login", process.env.APP_ORIGIN || request.url);
     url.searchParams.set("return_to", telegramReturnTo(next, process.env.NEXT_PUBLIC_BASE_PATH));
     return NextResponse.redirect(url, { headers: { "Cache-Control": "no-store" } });
   }

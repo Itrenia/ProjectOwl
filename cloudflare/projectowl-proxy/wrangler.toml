@@ -1,0 +1,13 @@
+name = "itrenia-projectowl-proxy"
+main = "worker.mjs"
+compatibility_date = "2026-11-29"
+workers_dev = false
+preview_urls = false
+
+# Add this route only during the coordinated cutover, after Vercel has
+# deployed NEXT_PUBLIC_BASE_PATH=/projectowl. No live routes are enabled here.
+# [[routes]]
+# The wildcard includes query strings on /projectowl itself. The Worker checks
+# the path boundary so lookalikes such as /projectowl-other are never forwarded.
+# pattern = "itrenia.com/projectowl*"
+# zone_name = "itrenia.com"
