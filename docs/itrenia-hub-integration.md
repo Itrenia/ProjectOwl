@@ -1,5 +1,9 @@
 # Itrenia Hub and Project Owl shared login
 
+To switch between public registration and Hub-group-only access, use
+[`OWL_ACCESS_MODE`](./owl-access-mode.md). The setup below defaults to public mode.
+
+
 For the selected deployment with Hub directly on Cloudflare Pages and Owl behind
 a Cloudflare Worker, use the [Cloudflare cutover steps](../cloudflare/projectowl-proxy/README.md).
 The Vercel-fronted routing below is an alternative, not that cutover sequence.

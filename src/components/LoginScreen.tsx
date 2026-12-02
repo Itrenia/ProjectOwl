@@ -46,7 +46,7 @@ function TelegramLogin() {
   };
   return (
     <>
-      <p className="text-sm text-ink-muted mb-8">Sign in with Telegram to split expenses with friends. New accounts are created automatically.</p>
+      <p className="text-sm text-ink-muted mb-8">Sign in with Telegram to split expenses with friends.</p>
       <button onClick={signIn} className="px-6 py-3 bg-surface-raised border border-[var(--border)] rounded-xl text-sm font-semibold">
         Continue with Telegram
       </button>

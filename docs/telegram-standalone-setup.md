@@ -1,5 +1,9 @@
 # Standalone Telegram login for Project Owl
 
+To switch between public registration and Hub-group-only access, use
+[`OWL_ACCESS_MODE`](./owl-access-mode.md). The setup below defaults to public mode.
+
+
 Owl can remain the app at `https://itrenia.com` on its existing Vercel project.
 It does not need a running Hub or Hub's Telegram credentials. This feature is
 opt-in; adding the code does not change production routing or the selected

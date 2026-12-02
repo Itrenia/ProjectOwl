@@ -1,5 +1,30 @@
 # ProjectOwl — Devlog
 
+## 2026-12-03 — Toggle public and Hub-group-only Owl access
+
+### Done
+- Added server-side `OWL_ACCESS_MODE=public|private` for Telegram mode. Unset
+  preserves public registration; invalid values fail closed. Vercel changes
+  take effect after redeploying, without deleting credentials or changing data.
+- Private mode accepts only a verified Hub session, including for existing Owl
+  users. Standalone cookies issued while public cannot bypass the policy, and
+  in-flight standalone callbacks are rejected before exchanging codes or
+  creating accounts. The login button goes through Hub even when standalone
+  credentials are still configured.
+- Public mode retains direct Telegram login and optional shared Hub sessions.
+  Both paths preserve the existing Telegram ID mappings and history.
+- Added dashboard instructions in `docs/owl-access-mode.md`. Hub's group checks
+  remain unchanged, including its 24-hour membership recheck window; this is
+  not immediate revocation when someone leaves the group.
+
+### Verification
+- Access-mode tests 7/7, Telegram login 8/8, Hub/registration 8/8 and Cloudflare
+  routing 7/7 passed. Tests cover switching modes with a signed standalone cookie,
+  Hub identity precedence, denied/unavailable Hub, safe login redirects, invalid
+  settings and in-flight callbacks.
+- Production build with private mode and `/projectowl`, including type checking,
+  passed. No production configuration or database records were changed.
+
 ## 2026-12-03 — Open Telegram registration for Project Owl
 
 ### Done

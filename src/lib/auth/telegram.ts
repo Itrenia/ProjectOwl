@@ -1,19 +1,16 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
-import { HUB_SESSION_COOKIE, HUB_SESSION_MAX_AGE, verifyHubSession } from "./hub-session";
-import { OWL_TELEGRAM_COOKIE, readTelegramSession } from "./telegram-oidc";
+import { HUB_SESSION_COOKIE, HUB_SESSION_MAX_AGE } from "./hub-session";
+import { OWL_TELEGRAM_COOKIE } from "./telegram-oidc";
+import { telegramIdentity } from "./telegram-identity";
 import { resolveTelegramUser } from "./telegram-user";
 
 export async function resolveViaTelegram() {
   const cookieStore = await cookies();
-  const standalone = await readTelegramSession(cookieStore.get(OWL_TELEGRAM_COOKIE)?.value);
-  if (standalone) return resolveTelegramUser(getDb(), standalone);
-  // No Hub configured is a supported standalone deployment, not an error.
-  if (!process.env.ITRENIA_HUB_ORIGIN) return null;
-  const { user, renewedToken } = await verifyHubSession(
+  const { user, renewedToken } = await telegramIdentity(
+    cookieStore.get(OWL_TELEGRAM_COOKIE)?.value,
     cookieStore.get(HUB_SESSION_COOKIE)?.value,
-    process.env.ITRENIA_HUB_ORIGIN,
   );
   if (renewedToken !== undefined) {
     cookieStore.set(HUB_SESSION_COOKIE, renewedToken, {

@@ -17,7 +17,8 @@ export const MOCK_SESSION_COOKIE = "mock_user_id";
 /**
  * The single source of server-verified identity.
  *
- * - telegram mode: verifies an Owl session or an optional shared Hub session.
+ * - telegram mode: public access verifies an Owl session or a shared Hub session;
+ *   OWL_ACCESS_MODE=private requires Hub and ignores standalone Owl sessions.
  *   Reuses users.telegram_id links or creates an account on first sign-in.
  *   Group and expense access still requires the existing API authorization.
  * - supabase mode: verifies the session JWT (`auth.getUser()` hits the auth
