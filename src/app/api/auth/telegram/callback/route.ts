@@ -11,11 +11,10 @@ export async function GET(request: NextRequest) {
   try {
     const config = telegramConfig();
     const { user, returnTo } = await completeTelegramLogin(config, request.nextUrl.searchParams, request.cookies.get(OWL_LOGIN_COOKIE)?.value);
-    // Telegram proves identity. Only an explicitly linked Owl account grants access.
-    const account = await resolveTelegramUser(getDb(), user);
-    response = NextResponse.redirect(new URL(account ? returnTo : `${appPath("/")}?auth_error=not_invited`, config.origin));
-    response.cookies.set(OWL_TELEGRAM_COOKIE, account ? await createTelegramSession(user, config) : "", {
-      ...telegramCookieOptions, maxAge: account ? OWL_SESSION_SECONDS : 0,
+    await resolveTelegramUser(getDb(), user);
+    response = NextResponse.redirect(new URL(returnTo, config.origin));
+    response.cookies.set(OWL_TELEGRAM_COOKIE, await createTelegramSession(user, config), {
+      ...telegramCookieOptions, maxAge: OWL_SESSION_SECONDS,
     });
   } catch {
     response = NextResponse.redirect(new URL(`${appPath("/")}?auth_error=telegram`, request.url));

@@ -38,11 +38,12 @@ Hub owns Telegram OIDC, the `session` cookie and Telegram group membership
 checks. The cookie already uses `HttpOnly; Secure; SameSite=Lax; Path=/`, so it
 covers both apps on the exact same host; no Domain attribute is required.
 
-On each protected Owl request, its backend forwards only that cookie to Hub's
+When no valid standalone Owl session is present, its backend forwards only the
+Hub cookie to Hub's
 `GET /api/session`. Hub verifies it with its existing middleware and returns
 `{ uid, name, photo? }`. Owl validates this response and maps the numeric Telegram
-ID to an explicitly linked existing account via `users.telegram_id`. Unlinked
-Hub members are denied; Telegram login never creates an Owl account. Hub's
+ID to an existing account via `users.telegram_id`, or creates a new account
+when no link exists. Existing linked profiles and expense history are retained. Hub's
 renewed cookie is propagated back to the browser. Invalid sessions and denied membership clear it. Network errors and
 invalid responses fail closed. Tokens are not accepted from query strings,
 request bodies, display names or browser storage.
@@ -55,25 +56,21 @@ rechecks after 24 hours; this integration does not promise instant revocation
 when someone leaves Telegram. The updated logout handlers clear both apps' cookies on the shared host. Existing stateless cookies do not provide server-side revocation of
 copies stolen before logout.
 
-Owl remains invite-only. An administrator links only users already approved
-under the existing Gmail invitation policy. Telegram does not supply their Gmail
-address, so a Hub login cannot establish that approval on its own. This flow
-keeps the existing Owl email and profile and does not create placeholder emails
-or merge accounts by display name or Telegram username. A group invite link
-also requires an approved linked account; it cannot grant access to Owl itself.
+Owl registration is open to any verified Telegram user through standalone login.
+Hub membership is only required when using Hub login. New Owl accounts start
+without groups or friends; group invite links grant access to their specific
+group only after the user joins. Existing group and ledger authorization remains
+in place. The signed-in user directory exposes only self, friends and groupmates.
 
 ## Preserve existing expense history
 
 Apply `0006_telegram_identity` first. It adds a nullable unique column and leaves
-all existing IDs and references untouched. Before enabling Telegram login,
-explicitly link only invited users' existing Owl accounts. Obtain the verified
-Telegram numeric ID from Hub's owner-only `/api/members` endpoint (the current
-Members page does not display IDs), confirm the person owns the invited Gmail
-account, and check which existing Owl row belongs to them. A newly invited user
-should complete the existing approved Google sign-in first, while Google mode
-is available, to establish their Owl row before linking. Sending a Supabase
-invitation alone does not create a row in Owl's `public.users` table. Example,
-with real verified values substituted by an administrator:
+all existing IDs and references untouched. To retain an existing user's history,
+link their account before their first Telegram sign-in. Obtain their verified
+numeric Telegram ID, confirm ownership of the existing Owl account, then update
+that row. Do not infer ownership from a matching display name or username.
+New users can sign in directly; no Google sign-in or Supabase invitation is needed.
+Example, with real verified values substituted by an administrator:
 
 ```sql
 UPDATE users
@@ -83,25 +80,19 @@ RETURNING id, name, telegram_id;
 ```
 
 Verify exactly one expected row was linked. A duplicate Telegram ID fails the
-unique constraint. Users without a link are denied, even with a valid Hub
-session. Existing Supabase auth IDs, emails, profiles and ledger IDs are retained.
-No additional schema migration beyond `0006_telegram_identity` is required for
-this invite-only policy.
+unique constraint. Existing Supabase auth IDs, emails, profiles and ledger IDs
+are retained. If that Telegram identity already created a separate account, do
+not overwrite either account or delete its expenses: account merging requires
+a separate, deliberate migration.
 
-To revoke Telegram access, remove the explicit link:
+No new migration beyond `0006_telegram_identity` is required. New Telegram
+accounts use a unique, non-deliverable `@telegram.invalid` email placeholder
+because Telegram does not supply a verified email. Names/emails never link accounts.
 
-```sql
-UPDATE users
-SET telegram_id = NULL
-WHERE id = '<existing Owl user ID>'
-RETURNING id, name, telegram_id;
-```
-
-Owl checks this mapping on every protected request, so removing the link denies
-the next request and preserves expense history. This is a manually managed
-allowlist: deleting/banning a Supabase Auth user or changing the Google email
-allowlist alone does not remove the Telegram link. Revoke the link as part of
-removing someone's Owl access. Hub's own session can remain valid for Hub.
+Unlinking an account no longer revokes login: the next verified request can create
+a new empty account. Supabase bans do not block Telegram login. Telegram account
+suspension is not implemented; rotating the session secret invalidates existing
+standalone sessions but does not prevent new logins.
 
 Telegram mode relies on Owl's existing API membership checks and server database connection; it does not mint Supabase
 Auth sessions or repair the pre-existing RLS limitation in `src/lib/db/rls.ts`.
@@ -113,7 +104,7 @@ Auth sessions or repair the pre-existing RLS limitation in `src/lib/db/rls.ts`.
    The cleanup script lets old root-scoped Owl service workers uninstall after
    the root site switches to Hub.
 2. Apply Owl's schema migration using the existing deployment migration process
-   (`npm run db:migrate:deploy`), and explicitly link the approved accounts
+   (`npm run db:migrate:deploy`), and link existing accounts that need to keep their history
    before switching from Google to Telegram mode.
 3. Register `https://itrenia.com/auth/callback` as a Telegram OIDC redirect URI
    and `https://itrenia.com` as a trusted origin in BotFather. Keep the old
@@ -145,8 +136,8 @@ Auth sessions or repair the pre-existing RLS limitation in `src/lib/db/rls.ts`.
    either app denies protected API requests in the other. Confirm cookies renew
    on `/projectowl/api/auth/me` after Hub's 24-hour recheck. Verify anonymous
    `/projectowl/api/users` is 401 and mock-session creation is 404. A valid Hub
-   member without a link must also be denied, including when opening a group
-   invite, and must not cause a new Owl user row to appear.
+   member without a link receives a new Owl account, without existing group
+   memberships. Test standalone login for someone outside the Hub group too.
 
 A cookie set on `itreniahub.pages.dev` cannot transfer to `itrenia.com`. Those
 users sign in once on the new public domain, then both apps share that session.

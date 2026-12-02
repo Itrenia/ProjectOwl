@@ -85,7 +85,7 @@ export default function AccountButton({ user }: { user: SessionUser }) {
           <UserAvatar name={user.name} size="lg" />
           <div className="min-w-0">
             <p className="text-body font-semibold text-ink truncate">{user.name}</p>
-            {user.email && (
+            {user.email && !user.email.endsWith("@telegram.invalid") && (
               <p className="text-footnote text-ink-muted truncate">{user.email}</p>
             )}
           </div>
