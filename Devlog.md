@@ -1,5 +1,38 @@
 # ProjectOwl — Devlog
 
+## 2026-12-03 — Open Telegram registration for Project Owl
+
+### Done
+- Verified Telegram sign-ins now create an Owl account when no Telegram ID link
+  exists, through both standalone OIDC and shared Hub sessions. Existing links
+  retain their profile, user ID and expense history. Hub's membership policy is
+  unchanged; public access outside that group needs Owl's standalone credentials.
+- Replaced invite-only login copy and removed stale error parameters before a
+  retry. New accounts start without groups or friendships and can join via the
+  existing group invite flow.
+- Scoped the authenticated user directory, including ID lookups, to self,
+  friends and groupmates so registration does not expose unrelated profiles.
+  Mock-mode user selection remains available for local development.
+
+### Architecture decisions
+- Match only the verified numeric Telegram ID. A random UUID account ID and a
+  unique non-deliverable email under `telegram.invalid` satisfy the current schema
+  without guessing an email or claiming an existing account by name. Hide these
+  internal addresses from the account sheet and friends list.
+- Concurrent first requests use the unique Telegram ID constraint to resolve the
+  same account. No new schema migration or production database edits are needed.
+- Unlinking is no longer a login ban: it permits a fresh account without the old
+  history. Telegram account suspension is not implemented. Deployment docs now
+  describe this policy and retain standalone credentials for public sign-up.
+
+### Verification
+- Hub identity, registration and directory tests: 8/8. Covers concurrent creation,
+  repeat login, preserving existing links, name collision, unlinking isolation,
+  and unrelated profile denial in the actual PostgreSQL query path via PGlite.
+- Telegram OIDC/session tests: 8/8; security: 35/35; Cloudflare routing: 7/7.
+- Type checking and the production `/projectowl` build passed. No production
+  users were created and live Telegram login still requires post-deploy checking.
+
 ## 2026-11-29 — Prepare Cloudflare routing for shared Hub login
 
 ### Done

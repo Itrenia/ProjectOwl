@@ -41,7 +41,7 @@ jobs:
       - name: Test - Telegram Login
         run: npm run test:telegram-login
 
-      - name: Test - Hub Sessions and Account Linking
+      - name: Test - Hub Sessions and Telegram Registration
         run: npm run test:hub-auth
 
       - name: Test - Cloudflare Routing
