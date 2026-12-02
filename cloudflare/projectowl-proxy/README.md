@@ -1,5 +1,9 @@
 # Hub on Cloudflare, Owl on Vercel
 
+To switch between public registration and Hub-group-only access, use
+[`OWL_ACCESS_MODE`](../../docs/owl-access-mode.md). The setup below defaults to public mode.
+
+
 Public addresses: `https://itrenia.com` (Hub) and
 `https://itrenia.com/projectowl` (Owl). The confirmed production Owl origin is
 `https://project-owl-staging.vercel.app`, despite its name. This Worker forwards
