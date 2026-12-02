@@ -1,5 +1,9 @@
 # Standalone Telegram login for Project Owl
 
+To switch between public registration and Hub-group-only access, use
+[`OWL_ACCESS_MODE`](./owl-access-mode.md). The setup below defaults to public mode.
+
+
 Owl can remain the app at `https://itrenia.com` on its existing Vercel project.
 It does not need a running Hub or Hub's Telegram credentials. This feature is
 opt-in; adding the code does not change production routing or the selected
@@ -12,7 +16,7 @@ settings unchanged. `vercel.json` runs the database migrations before the build;
 confirm the production logs show migrations applied, not skipped. Merely adding
 the Telegram credentials does not change the active auth mode.
 
-Link approved existing accounts as described below, then enable Telegram and
+Link existing accounts whose expense history should be retained, then enable Telegram and
 rebuild. This order keeps Google login available while the new identity column
 and account mappings are prepared. A PR preview must use its own database if it
 is configured to run migrations; the build applies migrations whenever database
@@ -59,20 +63,25 @@ production database has `0006_telegram_identity`; the local migration does not
 update production.
 
 Changing the public auth mode or base path requires a rebuild. Deploy the new
-code with these settings only after approving/linking the intended users.
+code with these settings after linking existing users who need their history.
 
-## Approve accounts
+## Public registration and existing accounts
 
-Owl is invite-only. Before switching an environment from Google login, explicitly
-link its approved existing Owl accounts to verified numeric Telegram IDs using
-`public.users.telegram_id`. The mapping in your local database does not carry
-over to Supabase. The exact linking and revocation SQL is in
-[itrenia-hub-integration.md](./itrenia-hub-integration.md).
+Anyone with a verified Telegram identity can create an Owl account. No Telegram
+group membership or manual approval is required for standalone sign-in. New
+accounts have no group memberships; share a group invite link to let them join.
+Hub continues to require membership of its configured Telegram group.
 
-A Telegram login never creates an account or infers approval from a display name
-or email. A missing mapping shows an invite-only error. Clearing a mapping denies
-the next protected request while retaining expenses. Supabase invitations and
-bans do not automatically synchronize with these Telegram links.
+Existing `public.users.telegram_id` links retain the original profile, user ID
+and expenses. Link existing users before their first Telegram login if they need
+that history; see [the account linking instructions](./itrenia-hub-integration.md#preserve-existing-expense-history).
+Unlinked identities get separate accounts, never a name- or email-based match.
+Telegram supplies no verified email, so new accounts receive a unique internal
+`@telegram.invalid` placeholder to satisfy the existing database schema.
+
+Removing a Telegram link is no longer a ban: a later verified request creates a
+new, empty account. Supabase bans do not restrict Telegram login. There is no
+Telegram account suspension feature in this release.
 
 ## Login and logout
 
@@ -80,14 +89,13 @@ The button opens Owl's `/api/auth/telegram/start`. Owl stores a signed ten-minut
 login transaction, redirects to Telegram with state and PKCE, then validates the
 returned code using the matching browser transaction. The callback verifies the
 Telegram token's signature, issuer, audience and expiration, and uses Telegram's
-numeric `id` (not `sub`) to look up the approved Owl account.
+numeric `id` (not `sub`) to resolve or create the Owl account.
 
-Only approved accounts receive Owl's own secure, HttpOnly, SameSite=Lax session
+Successful sign-ins receive Owl's own secure, HttpOnly, SameSite=Lax session
 cookie, lasting seven days. Every protected request verifies this cookie and
 rechecks the account mapping. Sign-out clears Owl's login and session cookies.
-A stateless cookie cannot revoke a stolen copy on logout; remove the user's link
-to revoke that identity or rotate the session secret to invalidate all Owl
-sessions. Do not log tokens or put them in redirect URLs.
+A stateless cookie cannot revoke a stolen copy on logout; rotate the session
+secret to invalidate all Owl sessions. Do not log tokens or put them in redirect URLs.
 
 ## Deploy Owl at /projectowl with Cloudflare in front
 
@@ -114,7 +122,8 @@ origin, preserving the prefix, request bodies and cookies. Preserve response
 cookies and public-domain redirects, and do not cache authenticated responses.
 The origin must not be `itrenia.com` itself, which would create a proxy loop.
 
-The Worker and live Cloudflare route are not included in this change. Verify
+The Worker is provided in `cloudflare/projectowl-proxy`; configure its live route
+using that directory's README. Verify
 login, cancellation/error redirects, assets, API requests and logout through
 the public route before switching DNS. Configure the Hub navigation link to
 `/projectowl` during its separate deployment.
@@ -132,25 +141,27 @@ Telegram login as a fallback:
 `https://itrenia.com/projectowl/api/auth/telegram/callback`.
 
 A valid Owl session works without contacting Hub. Without an Owl session, a valid
-Hub session can admit an explicitly linked user. With no usable session, direct
+Hub session can resolve or create an Owl account. With no usable session, direct
 Telegram login is available when Owl's credentials are configured. Hub-only
 installations without Owl's client credentials retain their existing Hub login
 redirect. On the same host, the updated logout handlers clear both apps' cookies.
 Standalone login creates an Owl session only; it does not log someone into Hub.
 
-Standalone access uses Owl's explicit account approval, independent of Telegram
-group membership. Hub login continues to apply Hub's group-membership policy.
-Neither path automatically provisions new Owl users.
+Standalone sign-in is open to all Telegram users. Hub login continues to apply
+Hub's group-membership policy. Both verified login paths create new Owl accounts
+when there is no existing Telegram ID link. Keep the standalone credentials
+configured to let people outside the Hub group sign in.
 
 ## Verification
 
 Automated checks: `npm run test:telegram-login` and `npm run test:hub-auth`.
 After configuring the live/test HTTPS origin, verify:
 
-- Approved user: sign in from Owl, return to the original invite/page, keep the
+- Existing linked user: sign in from Owl, return to the original invite/page, keep the
   existing account and expense history, refresh successfully, then sign out.
-- Unlinked Telegram user: access is denied and no user row is inserted.
-- Remove a link: the next protected request is denied despite a valid cookie.
+- New Telegram user outside the Hub group: a new account is created, with no
+  access to existing groups or unrelated user profiles. Repeat login reuses it.
+- A group invite returns to the join page after registration. Joining is explicit.
 - Cancel/retry login: no account/session is created and the UI explains failure.
 
 For local development without Telegram setup, keep mock mode and use

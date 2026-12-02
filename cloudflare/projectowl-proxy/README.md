@@ -1,5 +1,9 @@
 # Hub on Cloudflare, Owl on Vercel
 
+To switch between public registration and Hub-group-only access, use
+[`OWL_ACCESS_MODE`](../../docs/owl-access-mode.md). The setup below defaults to public mode.
+
+
 Public addresses: `https://itrenia.com` (Hub) and
 `https://itrenia.com/projectowl` (Owl). The confirmed production Owl origin is
 `https://project-owl-staging.vercel.app`, despite its name. This Worker forwards
@@ -20,7 +24,7 @@ in this Worker.
 2. Confirm Hub login works on `https://itreniahub.pages.dev`, and its deployed
    `/api/session` returns 401 when signed out and your numeric `uid` when signed
    in. Hub PR #1 adds this endpoint. Confirm that ID is linked to your existing
-   Owl user. Other users need their own existing accounts linked too.
+   Owl user. Other existing users need links to retain history; new users register automatically.
 3. Save the current Vercel production environment values and Cloudflare apex
    DNS records privately so they can be restored.
 4. In BotFather, select the Hub login bot. Add the redirect URI
@@ -50,17 +54,18 @@ short maintenance window; this sequence does not promise zero downtime.
    ITRENIA_HUB_ORIGIN=https://itreniahub.pages.dev
    ```
 
-   Remove the Production `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` and
-   `TELEGRAM_SESSION_SECRET` after saving their old values privately. This
-   selects Hub-only login and prevents old standalone Owl sessions from taking
-   precedence over the signed-in Hub account. Keep Owl's database and receipt
-   provider settings unchanged. Hub retains its own OIDC credentials and
-   `SESSION_SECRET` in Cloudflare.
+   Keep `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` and
+   `TELEGRAM_SESSION_SECRET` configured for public standalone sign-in. Register
+   `https://itrenia.com/projectowl/api/auth/telegram/callback` in BotFather.
+   Removing these credentials selects Hub-only login, which excludes people
+   outside the Hub group. A valid standalone Owl session takes precedence over
+   a Hub session. Keep Owl's database and receipt provider settings unchanged.
+   Hub retains its own OIDC credentials and `SESSION_SECRET` in Cloudflare.
 2. Deploy the latest Owl `production` commit with those values. A new build is
    required for the base path. Confirm
    `https://project-owl-staging.vercel.app/projectowl` serves the Owl shell and
-   its `/projectowl/_next/...` assets load. Sign-in must redirect to the public
-   Hub; do not perform account tests on the Vercel hostname.
+   its `/projectowl/_next/...` assets load. Perform account tests on the public `/projectowl` URL, not the Vercel hostname.
+   Standalone sign-in goes to Telegram; an existing Hub session also works.
 3. In the Cloudflare Worker → Settings → Domains & Routes → Add route, use
    zone `itrenia.com` and route `itrenia.com/projectowl*`. Select fail closed
    if prompted. The wildcard handles query strings on `/projectowl` too; the
@@ -91,7 +96,8 @@ origin. Public root traffic after cutover is served directly by Pages.
    deliberate test edit if appropriate for the account.
 4. Sign out of Owl, then confirm Hub asks for login too. Check the reverse
    direction as well. Use separate browser sessions to test a second linked
-   member and an unlinked member (the latter must not receive Owl data).
+   member and a new Telegram user outside the Hub group. The new user receives
+   an empty account and cannot see unrelated groups, expenses or user profiles.
 5. Only after these pass, remove `itrenia.com` from Vercel's domain list. Keep
    `project-owl-staging.vercel.app` serving the Production deployment.
 
@@ -112,7 +118,7 @@ URL and redeploy if Hub is being used there again. Do not delete either database
 Run `npm run test:cloudflare-routing` from the Owl repository root. It covers
 host/path limits, uploads, forwarded headers, cookie renewal/logout, redirects,
 uncached errors and the public Hub login URL behind Vercel. Run
-`npm run test:hub-auth` for identity verification and explicit account linking.
+`npm run test:hub-auth` for identity verification, registration and account linking.
 These tests do not replace the live login and cutover checks above.
 
 References: [Worker routes](https://developers.cloudflare.com/workers/configuration/routing/routes/),

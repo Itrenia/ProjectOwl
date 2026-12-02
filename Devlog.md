@@ -1,5 +1,63 @@
 # ProjectOwl — Devlog
 
+## 2026-12-03 — Toggle public and Hub-group-only Owl access
+
+### Done
+- Added server-side `OWL_ACCESS_MODE=public|private` for Telegram mode. Unset
+  preserves public registration; invalid values fail closed. Vercel changes
+  take effect after redeploying, without deleting credentials or changing data.
+- Private mode accepts only a verified Hub session, including for existing Owl
+  users. Standalone cookies issued while public cannot bypass the policy, and
+  in-flight standalone callbacks are rejected before exchanging codes or
+  creating accounts. The login button goes through Hub even when standalone
+  credentials are still configured.
+- Public mode retains direct Telegram login and optional shared Hub sessions.
+  Both paths preserve the existing Telegram ID mappings and history.
+- Added dashboard instructions in `docs/owl-access-mode.md`. Hub's group checks
+  remain unchanged, including its 24-hour membership recheck window; this is
+  not immediate revocation when someone leaves the group.
+
+### Verification
+- Access-mode tests 7/7, Telegram login 8/8, Hub/registration 8/8 and Cloudflare
+  routing 7/7 passed. Tests cover switching modes with a signed standalone cookie,
+  Hub identity precedence, denied/unavailable Hub, safe login redirects, invalid
+  settings and in-flight callbacks.
+- Production build with private mode and `/projectowl`, including type checking,
+  passed. No production configuration or database records were changed.
+
+## 2026-12-03 — Open Telegram registration for Project Owl
+
+### Done
+- Verified Telegram sign-ins now create an Owl account when no Telegram ID link
+  exists, through both standalone OIDC and shared Hub sessions. Existing links
+  retain their profile, user ID and expense history. Hub's membership policy is
+  unchanged; public access outside that group needs Owl's standalone credentials.
+- Replaced invite-only login copy and removed stale error parameters before a
+  retry. New accounts start without groups or friendships and can join via the
+  existing group invite flow.
+- Scoped the authenticated user directory, including ID lookups, to self,
+  friends and groupmates so registration does not expose unrelated profiles.
+  Mock-mode user selection remains available for local development.
+
+### Architecture decisions
+- Match only the verified numeric Telegram ID. A random UUID account ID and a
+  unique non-deliverable email under `telegram.invalid` satisfy the current schema
+  without guessing an email or claiming an existing account by name. Hide these
+  internal addresses from the account sheet and friends list.
+- Concurrent first requests use the unique Telegram ID constraint to resolve the
+  same account. No new schema migration or production database edits are needed.
+- Unlinking is no longer a login ban: it permits a fresh account without the old
+  history. Telegram account suspension is not implemented. Deployment docs now
+  describe this policy and retain standalone credentials for public sign-up.
+
+### Verification
+- Hub identity, registration and directory tests: 8/8. Covers concurrent creation,
+  repeat login, preserving existing links, name collision, unlinking isolation,
+  and unrelated profile denial in the actual PostgreSQL query path via PGlite.
+- Telegram OIDC/session tests: 8/8; security: 35/35; Cloudflare routing: 7/7.
+- Type checking and the production `/projectowl` build passed. No production
+  users were created and live Telegram login still requires post-deploy checking.
+
 ## 2026-11-29 — Prepare Cloudflare routing for shared Hub login
 
 ### Done

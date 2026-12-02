@@ -93,7 +93,9 @@ export default function FriendsPage() {
                   <UserAvatar name={friend.name} size="sm" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-ink">{friend.name}</p>
-                    <p className="text-xs text-ink-muted">{friend.email}</p>
+                    {!friend.email.endsWith("@telegram.invalid") && (
+                      <p className="text-xs text-ink-muted">{friend.email}</p>
+                    )}
                   </div>
                   <div className="text-right">
                     {friend.balance === 0 ? (

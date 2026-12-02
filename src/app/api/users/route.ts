@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUsers, getUser, createUser } from "@/lib/actions/users";
 import { getCurrentUser } from "@/lib/auth";
 import { authMode } from "@/lib/auth/mode";
+import { visibleUsers } from "@/lib/auth/user-directory";
+import { getDb } from "@/lib/db";
 import { unauthorized, forbidden } from "@/lib/auth/guard";
 import { CODES, ERROR_MESSAGES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 
@@ -11,21 +13,24 @@ export const maxDuration = 20;
 
 /**
  * GET /api/users
- * Returns all users. Query: ?id=xxx to get a single user.
- * Supabase mode: signed-in users only. Mock mode: open — the pre-login
+ * Returns self, friends and groupmates. Query: ?id=xxx for a visible user.
+ * Mock mode: open — the pre-login
  * seeded-user picker needs this list (local dev only by construction).
  */
 export async function GET(request: NextRequest) {
   try {
-    if (authMode() !== "mock" && !(await getCurrentUser())) {
+    const mockMode = authMode() === "mock";
+    const me = mockMode ? null : await getCurrentUser();
+    if (!mockMode && !me) {
       return unauthorized();
     }
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
+    const visible = me ? await visibleUsers(getDb(), me.id, id) : undefined;
 
     if (id) {
-      const user = await getUser(id);
+      const user = visible ? visible[0] : await getUser(id);
       if (!user) {
         return NextResponse.json<ApiErrorResponse>(
           apiError(ERROR_MESSAGES.USER_NOT_FOUND, CODES.NOT_FOUND),
@@ -35,7 +40,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, data: user });
     }
 
-    const users = await getUsers();
+    const users = visible ?? await getUsers();
     return NextResponse.json({ success: true, data: users });
   } catch (err) {
     console.error("GET /api/users error:", err);

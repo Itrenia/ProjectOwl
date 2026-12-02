@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { verifyHubSession } from "../src/lib/auth/hub-session";
+import { visibleUsers } from "../src/lib/auth/user-directory";
 import { resolveTelegramUser } from "../src/lib/auth/telegram-user";
 import { appPath, appFetch } from "../src/lib/app-path";
 import { authMode } from "../src/lib/auth/mode";
@@ -75,35 +76,75 @@ test("Owl URLs stay under its prefix; local development remains at root", async 
   assert.equal(appPath("/api/groups"), "/api/groups");
 });
 
-test("Telegram access requires an explicitly linked existing account and creates no users", async () => {
+test("first Telegram sign-in creates one account even with concurrent requests", async () => {
   const client = new PGlite();
   try {
     await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
     await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
-    await client.exec("INSERT INTO users (id, name, email, auth_id) VALUES ('legacy', 'Alice', 'alice@example.com', '11111111-1111-4111-8111-111111111111')");
+    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
     await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
     const db = drizzle(client, { schema });
-    const originalUsers = await db.select().from(schema.users);
-
-    // A valid Hub identity, even with the same name, is not an Owl invitation.
-    const unlinked = await Promise.all([
-      resolveTelegramUser(db, { uid: 42, name: "Alice" }),
-      resolveTelegramUser(db, { uid: 42, name: "Alice" }),
-      resolveTelegramUser(db, { uid: 43, name: "Someone new" }),
-    ]);
-    assert.deepEqual(unlinked, [null, null, null]);
-    assert.deepEqual(await db.select().from(schema.users), originalUsers);
-
-    // Explicit approval retains the old primary key, profile and auth mapping.
-    await db.update(schema.users).set({ telegramId: "44" }).where(eq(schema.users.id, "legacy"));
-    const linked = await resolveTelegramUser(db, { uid: 44, name: "Different Telegram name", photo: "https://example.com/photo.jpg" });
-    assert.deepEqual(linked, { ...originalUsers[0], telegramId: "44" });
-    assert.equal(await resolveTelegramUser(db, { uid: 45, name: "Alice" }), null);
+    const identity = { uid: 42, name: "New member", photo: "https://example.com/avatar.jpg" };
+    const accounts = await Promise.all(Array.from({ length: 5 }, () => resolveTelegramUser(db, identity)));
+    assert.ok(accounts.every(account => account.id === accounts[0].id));
     assert.equal((await db.select().from(schema.users)).length, 1);
+    assert.equal(accounts[0].telegramId, "42");
+    assert.equal(accounts[0].name, identity.name);
+    assert.equal(accounts[0].avatarUrl, identity.photo);
+    assert.equal(accounts[0].authId, null);
+    assert.match(accounts[0].email, /@telegram\.invalid$/);
+    assert.deepEqual(await resolveTelegramUser(db, { uid: 42, name: "Changed name" }), accounts[0]);
+    assert.deepEqual(await db.select().from(schema.groupMembers), []);
+    assert.deepEqual(await db.select().from(schema.friendships), []);
+  } finally { await client.close(); }
+});
 
-    // Removing approval denies the next request, even with a valid Hub session.
+test("existing links preserve history and names never claim another account", async () => {
+  const client = new PGlite();
+  try {
+    await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
+    await client.exec("INSERT INTO users (id,name,email,auth_id,telegram_id) VALUES ('legacy','Alice','alice@example.com','11111111-1111-4111-8111-111111111111','44')");
+    await client.exec("INSERT INTO groups (id,name,created_by_user_id) VALUES ('private','Private','legacy'); INSERT INTO group_members (id,group_id,user_id) VALUES ('membership','private','legacy')");
+    const db = drizzle(client, { schema });
+    const [original] = await db.select().from(schema.users);
+    assert.deepEqual(await resolveTelegramUser(db, { uid: 44, name: "New name" }), original);
+    const stranger = await resolveTelegramUser(db, { uid: 45, name: "Alice" });
+    assert.notEqual(stranger.id, original.id);
+    assert.notEqual(stranger.email, original.email);
+    assert.deepEqual(await visibleUsers(db, stranger.id), [stranger]);
+    assert.deepEqual(await visibleUsers(db, stranger.id, original.id), []);
+    assert.equal((await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.userId, stranger.id))).length, 0);
+    // Unlinking is no longer an account ban, but must never grant old history.
     await db.update(schema.users).set({ telegramId: null }).where(eq(schema.users.id, "legacy"));
-    assert.equal(await resolveTelegramUser(db, { uid: 44, name: "Alice" }), null);
-    assert.deepEqual(await db.select().from(schema.users), originalUsers);
+    const fresh = await resolveTelegramUser(db, { uid: 44, name: "Alice" });
+    assert.notEqual(fresh.id, "legacy");
+    assert.deepEqual(await visibleUsers(db, fresh.id), [fresh]);
+  } finally { await client.close(); }
+});
+
+test("user directory allows self, friends and groupmates but not unrelated profiles", async () => {
+  const client = new PGlite();
+  try {
+    await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
+    await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
+    const db = drizzle(client, { schema });
+    for (const id of ["self", "friend", "groupmate", "stranger"]) {
+      await db.insert(schema.users).values({ id, name: id, email: `${id}@example.com` });
+    }
+    await db.insert(schema.friendships).values({ id: "edge", userId: "self", friendId: "friend" });
+    await db.insert(schema.groups).values({ id: "group", name: "Group", createdByUserId: "self" });
+    await db.insert(schema.groupMembers).values([
+      { id: "m1", groupId: "group", userId: "self" },
+      { id: "m2", groupId: "group", userId: "groupmate" },
+    ]);
+    assert.deepEqual((await visibleUsers(db, "self")).map(u => u.id).sort(), ["friend", "groupmate", "self"]);
+    assert.equal((await visibleUsers(db, "self", "groupmate"))[0].id, "groupmate");
+    assert.deepEqual(await visibleUsers(db, "self", "stranger"), []);
+    assert.deepEqual(await visibleUsers(db, "self", "missing"), []);
   } finally { await client.close(); }
 });

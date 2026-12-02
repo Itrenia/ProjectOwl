@@ -10,7 +10,7 @@ import { authMode } from "@/lib/auth/mode";
  * Signed-out screen. Mode-aware:
  * - mock (local dev): pick a seeded user (or create one) — sets the dev
  *   session cookie via POST /api/auth/session.
- * - telegram: standalone Telegram login or shared Hub session; invite-only.
+ * - telegram: standalone Telegram login or shared Hub session; open registration.
  * - supabase (staging/prod): "Continue with Google" via Supabase OAuth.
  */
 export default function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
@@ -34,17 +34,19 @@ function TelegramLogin() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("auth_error");
-    if (code === "not_invited") setError("Your Telegram account is not approved for Project Owl. Ask the owner to link your invited account.");
+    if (code === "not_invited") setError("Sign-ups are now open. Please try signing in again.");
     else if (code === "configuration") setError("Telegram sign-in is not configured yet. Please contact the owner.");
     else if (code) setError("Telegram sign-in could not be completed. Please try again.");
   }, []);
   const signIn = () => {
-    const returnTo = window.location.pathname + window.location.search;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("auth_error");
+    const returnTo = url.pathname + url.search;
     window.location.href = `${appPath("/api/auth/telegram/start")}?next=${encodeURIComponent(returnTo)}`;
   };
   return (
     <>
-      <p className="text-sm text-ink-muted mb-8">Project Owl is invite-only. Ask the owner to link your Telegram account before signing in.</p>
+      <p className="text-sm text-ink-muted mb-8">Sign in with Telegram to split expenses with friends.</p>
       <button onClick={signIn} className="px-6 py-3 bg-surface-raised border border-[var(--border)] rounded-xl text-sm font-semibold">
         Continue with Telegram
       </button>
