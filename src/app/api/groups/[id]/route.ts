@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGroupPage } from "@/lib/actions/groups";
+import { deleteGroup, getGroupPage, renameGroup, areGroupMembers } from "@/lib/actions/groups";
 import { getCurrentUser } from "@/lib/auth";
-import { unauthorized } from "@/lib/auth/guard";
+import { forbidden, unauthorized } from "@/lib/auth/guard";
+import { getDb, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { createTimer } from "@/lib/server-timing";
 import { CODES, ERROR_MESSAGES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 
@@ -42,6 +44,76 @@ export async function GET(
     );
   } catch (err) {
     console.error("GET /api/groups/[id] error:", err);
+    return NextResponse.json<ApiErrorResponse>(
+      apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
+      { status: 500 }
+    );
+  }
+}
+
+/** The group row, if `userId` is its creator (the design's "Admin"). */
+async function groupIfCreator(groupId: string, userId: string) {
+  const group = (await getDb().select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
+  return group && group.createdByUserId === userId ? group : null;
+}
+
+/**
+ * PATCH /api/groups/[id] — rename. Body: { name }. Any member may rename,
+ * same as any member may add people.
+ */
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const me = await getCurrentUser();
+    if (!me) return unauthorized();
+    const { id } = await params;
+    if (!(await areGroupMembers(id, [me.id]))) return forbidden();
+
+    const body: { name?: unknown } = await request.json();
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 60) {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError("Group name must be 1 to 60 characters.", CODES.MISSING_FIELDS),
+        { status: 400 }
+      );
+    }
+    await renameGroup(id, name);
+    return NextResponse.json({ success: true, data: { id, name } });
+  } catch (err) {
+    console.error("PATCH /api/groups/[id] error:", err);
+    return NextResponse.json<ApiErrorResponse>(
+      apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/groups/[id] — creator only, and only once everyone is square
+ * (see deleteGroup). 409 while balances are open.
+ */
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const me = await getCurrentUser();
+    if (!me) return unauthorized();
+    const { id } = await params;
+    if (!(await groupIfCreator(id, me.id))) return forbidden();
+
+    const result = await deleteGroup(id);
+    if (result === "has_balances") {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError("Everyone has to settle up before the group can be deleted.", CODES.OPEN_BALANCES),
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error("DELETE /api/groups/[id] error:", err);
     return NextResponse.json<ApiErrorResponse>(
       apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
       { status: 500 }

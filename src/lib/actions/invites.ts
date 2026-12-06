@@ -1,5 +1,5 @@
 import { getDb, schema } from "@/lib/db";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
@@ -54,9 +54,11 @@ export async function createGroupInvite(groupId: string, createdByUserId: string
 
 export interface InvitePreview {
   token: string;
-  group: { id: string; name: string; color: string | null };
+  group: { id: string; name: string; color: string | null; displayOrder: number | null };
   invitedBy: string; // name of the link creator
   memberCount: number;
+  /** Members' display names only (no emails), for the avatars on the invite card. */
+  memberNames: string[];
   /** True when the signed-in viewer is already in the group. */
   alreadyMember: boolean;
 }
@@ -71,12 +73,16 @@ export async function getInvitePreview(token: string, viewerId: string): Promise
   if (!group) return null;
   const creator = (await db.select().from(schema.users).where(eq(schema.users.id, invite.createdByUserId)))[0];
   const memberIds = await getGroupMemberIds(invite.groupId);
+  const members = memberIds.length
+    ? await db.select({ name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, memberIds))
+    : [];
 
   return {
     token: invite.token,
-    group: { id: group.id, name: group.name, color: group.color },
+    group: { id: group.id, name: group.name, color: group.color, displayOrder: group.displayOrder },
     invitedBy: creator?.name ?? "Someone",
     memberCount: memberIds.length,
+    memberNames: members.map((m) => m.name),
     alreadyMember: memberIds.includes(viewerId),
   };
 }
