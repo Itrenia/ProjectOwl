@@ -53,7 +53,7 @@ export default function ConfirmDialog({
             tapLight();
             onConfirm();
           }}
-          className="pressable-cta w-full rounded-[12px] text-body font-semibold text-white"
+          className="pressable-cta w-full rounded-[12px] text-body font-semibold text-on-accent"
           style={{
             minHeight: 50,
             background: danger

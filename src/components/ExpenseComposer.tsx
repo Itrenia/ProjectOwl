@@ -541,7 +541,7 @@ export default function ExpenseComposer() {
         <button
           onClick={handleSave}
           disabled={!canSave || saving}
-          className="pressable px-5 rounded-full text-callout font-semibold text-white disabled:opacity-35"
+          className="pressable px-5 rounded-full text-callout font-semibold text-on-accent disabled:opacity-35"
           style={{ minHeight: 42, minWidth: 76, background: "var(--color-blueberry-600)" }}
         >
           {saving ? "Saving…" : "Save"}
@@ -751,7 +751,7 @@ export default function ExpenseComposer() {
           bottom: "calc(var(--nav-clearance) + 0.5rem)",
           minHeight: 56,
           background:
-            "linear-gradient(135deg, var(--color-blueberry-600) 0%, var(--color-blueberry-700) 100%)",
+            "linear-gradient(135deg, var(--ai-from) 0%, var(--ai-to) 100%)",
           boxShadow:
             "0 6px 20px color-mix(in srgb, var(--color-blueberry-900) 30%, transparent)",
         }}

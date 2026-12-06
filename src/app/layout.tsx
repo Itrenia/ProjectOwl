@@ -4,6 +4,7 @@ import { Instrument_Serif } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import AppShell from "./AppShell";
+import { THEME_COLOR, THEME_INIT_SCRIPT } from "@/lib/theme";
 
 /* Scoped to balance amounts only (--font-display). UI text stays on the
    system stack so iOS resolves it to SF Pro. */
@@ -37,7 +38,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#243b8f",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.dark },
+  ],
 };
 
 export default function RootLayout({
@@ -46,7 +50,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={instrumentSerif.variable}>
+    // suppressHydrationWarning: the head script sets data-theme on <html>
+    // before React hydrates, so the attribute differs from the server render.
+    <html lang="en" className={instrumentSerif.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         <AppShell>{children}</AppShell>
         <SpeedInsights />

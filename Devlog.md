@@ -1,5 +1,53 @@
 # ProjectOwl — Devlog
 
+## 2026-12-06 — Dark mode (Night), shared with Itrenia Hub
+
+### Done
+- Added a dark theme: Itrenia Hub's Night palette. A `:root[data-theme="dark"]`
+  block in `globals.css` re-points the existing tokens, so light mode (Cream
+  Sode) is unchanged and components need no dark variants.
+- "Dark mode" switch in the account sheet behind Home's avatar. The choice is
+  saved under `localStorage['itrenia-theme']`, the same key the Hub uses, so on
+  itrenia.com one choice covers both apps. Until someone picks, the device's
+  `prefers-color-scheme` decides and the app follows it live. A head script in
+  `layout.tsx` (shared logic in `src/lib/theme.ts`) sets the theme before first
+  paint, and the browser `theme-color` follows it.
+- New `--color-on-accent` (white in light, near-black in Night) replaces
+  `text-white` on Blueberry, positive and negative fills, because Night's
+  accent is lime. White stays on avatar tones, group colours, the scan
+  backdrop and the offline banner.
+- The fixed Tailwind shades still used in ~25 files (gray, red, green, blue,
+  amber) are mapped to Night in the dark block rather than edited.
+- The Down Bad leaderboard's hard-coded `#3aa542`/`#c5423a` (the pre-palette
+  greens and reds) now use the positive and negative tokens, so its light
+  colours match BalanceCard again.
+- Own token pairs where the Blueberry ramp couldn't simply turn lime: `--hero-*`
+  for full-bleed backdrops with white text (scan loader, item assigner),
+  `--ai-*` for the ItreAI button, and fixed `--mascot-*` colours so the owl
+  and sloth keep their faces in both themes.
+
+### Architecture decisions
+- Re-pointing tokens instead of `dark:` variants keeps one source of truth: a
+  component written against the tokens is themed for free.
+- Night rather than a darkened cream, to match the Hub, which ships the same
+  pair (cream light, Night dark) behind the same storage key.
+
+### Verification
+- `tsc --noEmit` clean; simplify 13/13, allocation 18/18, settlement 10/10,
+  security 35/35, service worker 4/4.
+- Exercised in a browser (`npm run testmode`, mock auth, seeded local Postgres)
+  at 390px in both themes: Home, Groups, group detail, composer, ItreAI
+  confirm sheet, scan loader, settle up and the account sheet. The switch flips
+  the theme, persists across reloads and updates `aria-checked`.
+
+### Known / deferred
+- The receipt paper turns dark in Night because it is drawn in
+  `--color-surface-raised`.
+- `global-error.tsx` stays light: it renders outside the app shell with inline
+  styles.
+- Not exercised on hardware. The production build wasn't run here because this
+  workspace can't reach Google Fonts (Instrument Serif); Vercel can.
+
 ## 2026-12-03 — Toggle public and Hub-group-only Owl access
 
 ### Done

@@ -152,7 +152,7 @@ export default function ScanConfirmSheet({
             <button
               onClick={onConfirm}
               disabled={!selected}
-              className="pressable-cta w-full rounded-[12px] text-body font-semibold text-white disabled:opacity-40"
+              className="pressable-cta w-full rounded-[12px] text-body font-semibold text-on-accent disabled:opacity-40"
               style={{ minHeight: 50, background: "var(--color-blueberry-600)" }}
             >
               Scan receipt

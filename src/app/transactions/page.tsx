@@ -148,7 +148,7 @@ export default function TransactionsPage() {
                   onClick={() => togglePayee(u.id)}
                   className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
                     selected
-                      ? "bg-[var(--primary)] text-white border-[var(--primary)]"
+                      ? "bg-[var(--primary)] text-on-accent border-[var(--primary)]"
                       : "bg-surface-raised text-ink-muted border-[var(--border)] hover:border-hairline"
                   }`}
                 >
