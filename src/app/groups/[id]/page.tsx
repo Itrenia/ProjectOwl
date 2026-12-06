@@ -196,7 +196,7 @@ export default function GroupDetailPage() {
         </button>
         <Link
           href={`/groups/${groupId}/settle-up`}
-          className="px-3 py-1.5 text-xs font-semibold text-white rounded-lg backdrop-blur-sm pressable"
+          className="px-3 py-1.5 text-xs font-semibold text-on-accent rounded-lg backdrop-blur-sm pressable"
           style={{
             background: 'var(--color-blueberry-600)',
             border: '1px solid var(--color-blueberry-700)',
@@ -291,7 +291,7 @@ export default function GroupDetailPage() {
         href={`/transactions/new?groupId=${groupId}`}
         onClick={() => tapLight()}
         aria-label="Add an expense to this group"
-        className="pressable fixed bottom-24 right-5 z-30 w-14 h-14 rounded-full flex items-center justify-center text-3xl font-light text-white"
+        className="pressable fixed bottom-24 right-5 z-30 w-14 h-14 rounded-full flex items-center justify-center text-3xl font-light text-on-accent"
         style={{
           background: "var(--color-blueberry-600)",
           border: "1px solid var(--color-blueberry-700)",
@@ -631,7 +631,7 @@ function MembersSheet({
               <button
                 onClick={addByEmail}
                 disabled={adding || !email.trim()}
-                className="pressable shrink-0 px-5 rounded-[12px] text-callout font-semibold text-white disabled:opacity-35"
+                className="pressable shrink-0 px-5 rounded-[12px] text-callout font-semibold text-on-accent disabled:opacity-35"
                 style={{ minHeight: 48, background: "var(--color-blueberry-600)" }}
               >
                 {adding ? "Adding…" : "Add"}
@@ -718,7 +718,7 @@ function MembersSheet({
                 <button
                   onClick={quickAdd}
                   disabled={adding || toAdd.length === 0}
-                  className="pressable w-full mt-3 rounded-[12px] text-callout font-semibold text-white disabled:opacity-35"
+                  className="pressable w-full mt-3 rounded-[12px] text-callout font-semibold text-on-accent disabled:opacity-35"
                   style={{ minHeight: 48, background: "var(--color-blueberry-600)" }}
                 >
                   {adding

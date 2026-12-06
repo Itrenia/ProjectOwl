@@ -309,18 +309,16 @@ export default function HomePage() {
 
 /** Get color based on amount type (no intensity gradient) */
 function getColorIntensity(isOwed: boolean): { barColor: React.CSSProperties; textColor: React.CSSProperties } {
-  // Same colors as BalanceCard: --success and --danger
+  // Same tokens as BalanceCard, so the bars follow the light and Night themes.
   if (isOwed) {
-    // Green: #3aa542 (same as var(--success))
     return {
-      barColor: { backgroundColor: '#3aa542' },
-      textColor: { color: '#2a7a32' }, // darker green for text
+      barColor: { backgroundColor: 'var(--color-positive)' },
+      textColor: { color: 'var(--color-positive)' },
     };
   } else {
-    // Red: #c5423a (same as var(--danger))
     return {
-      barColor: { backgroundColor: '#c5423a' },
-      textColor: { color: '#a5322a' }, // darker red for text
+      barColor: { backgroundColor: 'var(--color-negative)' },
+      textColor: { color: 'var(--color-negative)' },
     };
   }
 }

@@ -306,7 +306,7 @@ export default function GroupsPage() {
         </div>
         <button
           onClick={() => setShowCreate(!showCreate)}
-          className="pressable shrink-0 flex items-center gap-1.5 px-4 rounded-full text-callout font-semibold text-white"
+          className="pressable shrink-0 flex items-center gap-1.5 px-4 rounded-full text-callout font-semibold text-on-accent"
           style={{ minHeight: 44, background: "var(--color-blueberry-600)" }}
         >
           {showCreate ? (
@@ -362,7 +362,7 @@ export default function GroupsPage() {
           <button
             onClick={createGroup}
             disabled={creating || !newName.trim()}
-            className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-[var(--primary)] rounded-lg hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
+            className="w-full px-4 py-2.5 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-lg hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
           >
             {creating ? "Creating..." : "Create group"}
           </button>

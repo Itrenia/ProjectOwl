@@ -1,10 +1,11 @@
 @import "tailwindcss";
 
 /* ─────────────────────────────────────────────────────────────
-   Design tokens — Blueberry / Cream Sode
-   Light-only by design: Cream Sode is a committedly warm paper
-   tone with no honest dark translation. Tokens are structured so
-   a dark theme could be added as a [data-theme] block later.
+   Design tokens — Blueberry / Cream Sode (light) and Night (dark)
+   Light is the default below. Dark is Itrenia Hub's Night palette,
+   applied by the :root[data-theme="dark"] block further down, so
+   both apps on itrenia.com look the same in either theme. The
+   head script in layout.tsx picks the theme before first paint.
    ───────────────────────────────────────────────────────────── */
 @theme {
   /* Cream Sode is the GROUND; cards are a warm near-white on top of it.
@@ -31,6 +32,9 @@
   /* Neutrals, warm-shifted to sit IN the cream rather than on it.
      Hairline is cream's own shadow, not a gray. */
   --color-ink: #1a1a22; /* 15.3:1 on Cream Sode */
+  /* Text and icons on an accent fill (Blueberry, positive, negative).
+     White here; near-black in Night, where the accent is lime. */
+  --color-on-accent: #ffffff;
   --color-ink-muted: #6b6656; /*  5.1:1 on Cream Sode */
   /* Lifted a shade now that it separates a near-white card from a Cream Sode
      ground rather than two creams — the old #e0cfa4 read as a hard outline
@@ -122,6 +126,96 @@
 
   /* Minimum comfortable touch target. */
   --touch-min: 44px;
+
+  /* Full-bleed hero backdrops that carry white text (ScanLoader, the item
+     assigner before a person is picked). Their own pair so Night keeps a
+     dark backdrop under white text while the Blueberry ramp turns lime. */
+  --hero-from: var(--color-blueberry-600);
+  --hero-to: var(--color-blueberry-900);
+
+  /* The ItreAI button: a secondary action with white text and the sloth on
+     it, so in Night it stays a muted navy instead of turning lime. */
+  --ai-from: var(--color-blueberry-600);
+  --ai-to: var(--color-blueberry-700);
+
+  /* The owl and sloth keep the same features in both themes: drawn with the
+     light palette's ink, paper and shade, never overridden by Night. */
+  --mascot-ink: #1a1a22;
+  --mascot-paper: #ffffff;
+  --mascot-shade: #16255c;
+
+  color-scheme: light;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Night — the dark theme, shared with Itrenia Hub.
+   Re-points the same tokens, so components need no dark variants.
+   The Blueberry ramp carries the accent role, so in Night 600/700
+   become lime (fills and accent text), 100 the selected tint and
+   900 shadow ink. Every text token passes 4.5:1 on canvas and
+   surface.
+   ───────────────────────────────────────────────────────────── */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-canvas: #0a0d14;
+  --color-surface: #161c2b;
+  --color-surface-raised: #1c2335;
+
+  --color-blueberry-900: #000000;
+  --color-blueberry-700: #e4ff9a;
+  --color-blueberry-600: #c8ff3d;
+  --color-blueberry-500: #c8ff3d;
+  --color-blueberry-300: #8a97ae;
+  --color-blueberry-100: #252e42;
+
+  --color-ink: #f5f8fc;
+  --color-ink-muted: #aebbd0;
+  --color-hairline: #34405a;
+  --color-on-accent: #0a0d14;
+
+  --color-positive: #5be3a1;
+  --color-negative: #ff6b78;
+  --color-warning: #ffc233;
+  --color-positive-tint: #16322a;
+  --color-positive-soft: #23503f;
+  --color-negative-tint: #3a1f26;
+  --color-negative-soft: #5e2e36;
+  --color-warning-tint: #3b3016;
+
+  --hero-from: #1d2a47;
+  --hero-to: #0a0d14;
+  --ai-from: #2b3650;
+  --ai-to: #3b3046;
+
+  /* Fixed Tailwind shades that ~25 older components still use. Mapped
+     onto Night here so those screens follow the theme without edits;
+     they retire as the screens move onto the tokens above. */
+  --color-gray-50: #161c2b;
+  --color-gray-100: #252e42;
+  --color-gray-200: #34405a;
+  --color-gray-300: #46536f;
+  --color-gray-400: #8a97ae;
+  --color-gray-500: #aebbd0;
+  --color-gray-600: #c3cedf;
+  --color-gray-700: #d3dceb;
+  --color-red-50: #3a1f26;
+  --color-red-100: #4a2630;
+  --color-red-200: #6b2f3a;
+  --color-red-600: #ff6b78;
+  --color-red-700: #ff8a94;
+  --color-green-50: #16322a;
+  --color-green-600: #5be3a1;
+  --color-green-700: #7debb5;
+  --color-blue-50: #1b2540;
+  --color-blue-100: #252e42;
+  --color-blue-600: #4cc9ff;
+  --color-blue-700: #7fd8ff;
+  --color-amber-50: #3b3016;
+  --color-amber-100: #4a3b18;
+  --color-amber-600: #ffc233;
+  --color-amber-700: #ffd166;
+  --color-amber-800: #ffe08a;
 }
 
 /* Shifts the fixed header + page content down when OfflineBanner is showing,
@@ -316,18 +410,19 @@ body {
 /* ── Owl mark ─────────────────────────────────────────────────────────
    Used by the ItreAI scan loader. Three phases: the face assembles, then
    the owl reads (pupils sweep, occasional blink), then it looks pleased.
-   Colours come from currentColor / tokens so the mark works on any ground. */
+   Body colour comes from currentColor; the features use the fixed --mascot-*
+   colours, so the mascots look the same in the light and Night themes. */
 .owl-iris {
-  fill: var(--color-ink);
+  fill: var(--mascot-ink);
 }
 .owl-glint {
-  fill: var(--color-surface-raised);
+  fill: var(--mascot-paper);
 }
 .owl-beak {
   fill: #e8a33d;
 }
 .owl-happy {
-  stroke: var(--color-ink);
+  stroke: var(--mascot-ink);
   fill: none;
   opacity: 0;
 }
@@ -441,19 +536,19 @@ body {
    purpose — the illustrated icon's brown and green would be two hues the
    palette doesn't own, sitting on a Blueberry tile. */
 .sloth-face {
-  fill: color-mix(in srgb, var(--color-surface-raised) 82%, transparent);
+  fill: color-mix(in srgb, var(--mascot-paper) 82%, transparent);
 }
 .sloth-patch {
-  fill: color-mix(in srgb, var(--color-blueberry-900) 62%, transparent);
+  fill: color-mix(in srgb, var(--mascot-shade) 62%, transparent);
 }
 .sloth-eye {
-  fill: var(--color-surface-raised);
+  fill: var(--mascot-paper);
 }
 .sloth-nose {
-  fill: color-mix(in srgb, var(--color-blueberry-900) 72%, transparent);
+  fill: color-mix(in srgb, var(--mascot-shade) 72%, transparent);
 }
 .sloth-smile {
-  stroke: color-mix(in srgb, var(--color-blueberry-900) 55%, transparent);
+  stroke: color-mix(in srgb, var(--mascot-shade) 55%, transparent);
 }
 /* The visor is the one place a second colour earns its keep — it's what makes
    the silhouette read as this sloth rather than any animal. */
@@ -467,7 +562,7 @@ body {
 
 /* Calculator the sloth is working, in the scan loader. */
 .calc-body {
-  fill: color-mix(in srgb, var(--color-blueberry-900) 34%, transparent);
+  fill: color-mix(in srgb, var(--mascot-shade) 34%, transparent);
   stroke: color-mix(in srgb, #ffffff 22%, transparent);
   stroke-width: 1.5;
 }

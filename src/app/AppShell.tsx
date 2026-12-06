@@ -9,6 +9,7 @@ import OfflineBanner from "@/components/OfflineBanner";
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { fetchSessionUser, type SessionUser } from "@/lib/session";
+import { startThemeSync } from "@/lib/theme";
 
 /**
  * App shell wrapper: resolves the server-verified session before rendering
@@ -34,6 +35,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       .then(setUser)
       .finally(() => setReady(true));
   }, []);
+
+  // layout.tsx's head script already chose the theme before first paint; this
+  // syncs the browser chrome to it and follows the device until a choice is
+  // saved from the account sheet.
+  useEffect(() => startThemeSync(), []);
 
   // The service worker is disabled in every environment — see public/sw.js for
   // why. Nothing registers one any more; this actively removes any that a

@@ -200,14 +200,14 @@ export default function NewPaymentPage() {
 
       {/* Payment hero. Blueberry like everything else — payments are told apart
           by the arrow visual and the wording, not by running a second palette. */}
-      <div className="rounded-2xl bg-gradient-to-br from-blueberry-600 to-blueberry-700 text-white px-5 py-5 mb-6 shadow-md">
+      <div className="rounded-2xl bg-gradient-to-br from-blueberry-600 to-blueberry-700 text-on-accent px-5 py-5 mb-6 shadow-md">
         <h1 className="text-title2 font-bold flex items-center gap-2.5">
-          <span className="text-white/90 shrink-0">
+          <span className="text-on-accent/90 shrink-0">
             <PaymentDiagram />
           </span>
           Record a payment
         </h1>
-        <p className="text-sm text-white/85 mt-1">
+        <p className="text-sm text-on-accent/85 mt-1">
           Pay someone back — this reduces what you owe them
         </p>
       </div>
@@ -262,7 +262,7 @@ export default function NewPaymentPage() {
                 <button
                   type="button"
                   onClick={() => setAmount(Math.round(youOweRecipient * 100) / 100)}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-negative rounded-lg hover:bg-negative transition-colors shrink-0"
+                  className="px-3 py-1.5 text-xs font-semibold text-on-accent bg-negative rounded-lg hover:bg-negative transition-colors shrink-0"
                 >
                   Pay ${youOweRecipient.toFixed(2)}
                 </button>
@@ -370,7 +370,7 @@ export default function NewPaymentPage() {
           <button
             onClick={handleSave}
             disabled={saving || !toUserId || amount <= 0}
-            className="w-full px-4 py-3.5 text-sm font-semibold text-white bg-blueberry-600 rounded-xl hover:bg-blueberry-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+            className="w-full px-4 py-3.5 text-sm font-semibold text-on-accent bg-blueberry-600 rounded-xl hover:bg-blueberry-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
           >
             {saving
               ? "Saving..."

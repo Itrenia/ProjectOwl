@@ -248,7 +248,7 @@ export default function TransactionDetailPage() {
         {youOwe && tx.groupId && (
           <a
             href={appPath(`/payments/new?groupId=${tx.groupId}&toUserId=${tx.paidByUserId}&amount=${tx.userShare}`)}
-            className="block w-full px-4 py-2.5 text-center text-sm font-semibold text-white rounded-xl backdrop-blur-sm pressable"
+            className="block w-full px-4 py-2.5 text-center text-sm font-semibold text-on-accent rounded-xl backdrop-blur-sm pressable"
             style={{
               background: 'var(--color-blueberry-600)',
               border: '1px solid var(--color-blueberry-700)',

@@ -80,7 +80,7 @@ export default function JoinPage() {
           {preview.alreadyMember ? (
             <Link
               href={`/groups/${preview.group.id}`}
-              className="px-8 py-3 text-sm font-semibold text-white bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] transition-colors"
+              className="px-8 py-3 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] transition-colors"
             >
               You&apos;re already in — open group
             </Link>
@@ -88,7 +88,7 @@ export default function JoinPage() {
             <button
               onClick={join}
               disabled={joining}
-              className="px-8 py-3 text-sm font-semibold text-white bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
+              className="px-8 py-3 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
             >
               {joining ? "Joining..." : "Join group"}
             </button>
