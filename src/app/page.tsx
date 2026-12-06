@@ -5,6 +5,7 @@ import { appFetch, appPath } from "@/lib/app-path";
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import AccountButton from "@/components/AccountButton";
+import HubLink from "@/components/HubLink";
 import GroupPickerWheel from "@/components/GroupPickerWheel";
 import PullToRefresh from "@/components/PullToRefresh";
 import PaidStamp from "@/components/PaidStamp";
@@ -90,6 +91,10 @@ export default function HomePage() {
   return (
     <PullToRefresh onRefresh={() => loadData(user)}>
     <main className="min-h-full px-4 pt-2 max-w-lg mx-auto">
+      {/* Back to the Hub, which links here from its own nav. Hidden when
+          ItreSplit isn't running under the Hub (see hubHref). */}
+      <HubLink />
+
       {/* Greeting. The avatar was decoration; now it's the way into the
           account, which is the only place Sign out lives since the app
           header was removed. */}

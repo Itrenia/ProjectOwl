@@ -1,5 +1,28 @@
 # ProjectOwl — Devlog
 
+## 2026-12-06 — A way back to the Hub
+
+### Done
+- Home now opens with an "‹ Itrenia Hub" link above the greeting. The Hub
+  already links here from its nav; until now ItreSplit had no way back.
+- `HubLink` shows only when ItreSplit runs under the Hub: with
+  `NEXT_PUBLIC_BASE_PATH=/projectowl` the Hub owns "/" (on itrenia.com, and on
+  the Vercel alias via the existing rewrite). A standalone deployment hides it
+  unless `NEXT_PUBLIC_ITRENIA_HUB_URL` names a Hub explicitly.
+- The link is a full-page navigation routed through `guardedNavigate`, so a
+  half-entered expense asks before it is lost, like every other exit.
+
+### Architecture decisions
+- Home, not global chrome: the account already lives there, the header was
+  removed on purpose (2026-09-01), and leaving the composer for Home already
+  passes the draft guard. The guard in `HubLink` is a backstop, as it is for
+  Sign out.
+
+### Verification
+- `tsc --noEmit` clean. In `npm run testmode` with
+  `NEXT_PUBLIC_ITRENIA_HUB_URL` pointed at a local Hub, the link appears in
+  both themes and goes to the Hub; without the variable it is hidden.
+
 ## 2026-12-06 — Dark mode (Night), shared with Itrenia Hub
 
 ### Done
