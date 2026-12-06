@@ -14,6 +14,12 @@ if (hubOrigin) {
 
 const nextConfig: NextConfig = {
   basePath,
+  // `npm run demo` loads PGlite (Postgres-in-WASM) on the server; bundling
+  // breaks its WASM asset lookup, so Node requires it as-is.
+  serverExternalPackages: ["@electric-sql/pglite"],
+  // The demo is for walking the design at phone size; Next's dev badge sits
+  // on top of the nav's Home tab.
+  devIndicators: process.env.OWL_DEMO === "1" ? false : undefined,
   async rewrites() {
     if (!hubOrigin || !basePath) return [];
     // Keep the existing Vercel domain. Hub deploys independently on Pages.
