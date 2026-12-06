@@ -173,7 +173,7 @@ export default function SettleUpPage() {
                 <button
                   onClick={() => handleMarkPaid(p.user.id, user.id, Math.abs(p.amount))}
                   disabled={settling === `${p.user.id}-${user.id}`}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[var(--success)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  className="px-3 py-1.5 text-xs font-medium text-on-accent bg-[var(--success)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
                 >
                   {settling === `${p.user.id}-${user.id}` ? "..." : "Mark paid"}
                 </button>
@@ -205,7 +205,7 @@ export default function SettleUpPage() {
                 <button
                   onClick={() => handleMarkPaid(user.id, p.user.id, Math.abs(p.amount))}
                   disabled={settling === `${user.id}-${p.user.id}`}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[var(--danger)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  className="px-3 py-1.5 text-xs font-medium text-on-accent bg-[var(--danger)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
                 >
                   {settling === `${user.id}-${p.user.id}` ? "..." : "Pay"}
                 </button>

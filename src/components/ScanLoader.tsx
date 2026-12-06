@@ -49,7 +49,7 @@ export default function ScanLoader({
       className="fixed inset-0 z-[55] flex flex-col items-center justify-center gap-8 px-8"
       style={{
         background:
-          "linear-gradient(160deg, var(--color-blueberry-600) 0%, var(--color-blueberry-900) 100%)",
+          "linear-gradient(160deg, var(--hero-from) 0%, var(--hero-to) 100%)",
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
       }}

@@ -43,7 +43,7 @@ export default function Error({
       <div className="mt-6 flex gap-3">
         <button
           onClick={reset}
-          className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-[var(--primary)] text-white"
+          className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-[var(--primary)] text-on-accent"
         >
           Try again
         </button>

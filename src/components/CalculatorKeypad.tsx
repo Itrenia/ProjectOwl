@@ -189,7 +189,7 @@ export default function CalculatorKeypad({
             </button>
             <button
               onClick={handleClear}
-              className="h-16 w-16 bg-[var(--danger)] hover:bg-negative active:bg-negative-soft active:scale-95 rounded-2xl text-2xl font-semibold text-white transition-all touch-manipulation"
+              className="h-16 w-16 bg-[var(--danger)] hover:bg-negative active:bg-negative-soft active:scale-95 rounded-2xl text-2xl font-semibold text-on-accent transition-all touch-manipulation"
               aria-label="Clear"
             >
               C
@@ -249,7 +249,7 @@ export default function CalculatorKeypad({
             </button>
             <button
               onClick={() => handleKeyPress('+')}
-              className="h-16 w-16 bg-[var(--primary)] hover:bg-[var(--primary-hover)] active:bg-blueberry-900 active:scale-95 rounded-2xl text-2xl font-semibold text-white transition-all touch-manipulation"
+              className="h-16 w-16 bg-[var(--primary)] hover:bg-[var(--primary-hover)] active:bg-blueberry-900 active:scale-95 rounded-2xl text-2xl font-semibold text-on-accent transition-all touch-manipulation"
               aria-label="Plus"
             >
               +

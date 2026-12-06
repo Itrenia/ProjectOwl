@@ -143,7 +143,7 @@ export default function SlothCalculating({ size = 190 }: { size?: number }) {
           width: "47%",
           textAlign: "right",
           fontSize: size * 0.055,
-          color: "var(--color-blueberry-900)",
+          color: "var(--mascot-shade)",
           letterSpacing: "0.5px",
         }}
         aria-hidden

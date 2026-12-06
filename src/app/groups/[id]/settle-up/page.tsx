@@ -179,7 +179,7 @@ export default function GroupSettleUpPage() {
                 {youPay && (
                   <Link
                     href={`/payments/new?groupId=${groupId}&toUserId=${t.toUser.id}&amount=${t.amount}`}
-                    className="px-3 py-1.5 text-xs font-medium text-white rounded-lg hover:opacity-90 transition-opacity bg-[var(--danger)]"
+                    className="px-3 py-1.5 text-xs font-medium text-on-accent rounded-lg hover:opacity-90 transition-opacity bg-[var(--danger)]"
                   >
                     💸 Pay
                   </Link>
@@ -188,7 +188,7 @@ export default function GroupSettleUpPage() {
                   <button
                     onClick={() => handleMarkPaid(t.fromUser.id, t.toUser.id, t.amount)}
                     disabled={settling === key}
-                    className="px-3 py-1.5 text-xs font-medium text-white rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity bg-[var(--success)]"
+                    className="px-3 py-1.5 text-xs font-medium text-on-accent rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity bg-[var(--success)]"
                   >
                     {settling === key ? "..." : "Mark paid"}
                   </button>

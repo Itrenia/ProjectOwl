@@ -217,7 +217,7 @@ function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
           <button
             onClick={createUser}
             disabled={busy || !newName.trim() || !newEmail.trim()}
-            className="w-full px-4 py-2 text-sm font-semibold text-white bg-[var(--primary)] rounded-lg hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
+            className="w-full px-4 py-2 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-lg hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
           >
             {busy ? "Working..." : "Create & sign in"}
           </button>

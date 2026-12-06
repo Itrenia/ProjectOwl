@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { appPath } from "@/lib/app-path";
 import BottomSheet from "@/components/BottomSheet";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -8,6 +8,7 @@ import UserAvatar from "@/components/UserAvatar";
 import { isDraftDirty, setDraftDirty } from "@/lib/draft-guard";
 import { tapLight } from "@/lib/haptics";
 import { signOut, type SessionUser } from "@/lib/session";
+import { currentTheme, setTheme } from "@/lib/theme";
 
 /**
  * The profile circle on Home, and everything behind it.
@@ -26,6 +27,20 @@ import { signOut, type SessionUser } from "@/lib/session";
 export default function AccountButton({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [dark, setDark] = useState(false);
+
+  // Read the theme when the sheet opens rather than at mount: the device
+  // setting can change it while the app sits in the background.
+  useEffect(() => {
+    if (open) setDark(currentTheme() === "dark");
+  }, [open]);
+
+  const toggleTheme = () => {
+    tapLight();
+    const next = dark ? "light" : "dark";
+    setTheme(next);
+    setDark(next === "dark");
+  };
 
   /**
    * Sign out, asking again first if it would bin unsaved work.
@@ -92,6 +107,43 @@ export default function AccountButton({ user }: { user: SessionUser }) {
         </div>
 
         <div className="space-y-2.5">
+          {/* Shared with Itrenia Hub: the choice is saved under the same key,
+              so it carries across both apps on itrenia.com. */}
+          <button
+            role="switch"
+            aria-checked={dark}
+            onClick={toggleTheme}
+            className="pressable-cta w-full rounded-[12px] text-body font-medium text-ink flex items-center justify-between px-4"
+            style={{
+              minHeight: 50,
+              background: "var(--color-surface)",
+              border: "1px solid var(--color-hairline)",
+            }}
+          >
+            <span>Dark mode</span>
+            <span
+              aria-hidden
+              className="relative inline-block rounded-full shrink-0 transition-colors"
+              style={{
+                width: 44,
+                height: 26,
+                background: dark ? "var(--color-blueberry-600)" : "var(--color-hairline)",
+              }}
+            >
+              <span
+                className="absolute rounded-full transition-transform"
+                style={{
+                  top: 3,
+                  left: 3,
+                  width: 20,
+                  height: 20,
+                  background: dark ? "var(--color-on-accent)" : "var(--color-surface-raised)",
+                  transform: dark ? "translateX(18px)" : "none",
+                  boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
+                }}
+              />
+            </span>
+          </button>
           <button
             onClick={() => {
               tapLight();

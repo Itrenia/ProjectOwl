@@ -135,7 +135,7 @@ export default function SwipeableRow({
           }}
           tabIndex={open ? 0 : -1}
           aria-hidden={!open}
-          className="pressable flex flex-col items-center justify-center gap-1 w-full text-white font-semibold text-footnote"
+          className="pressable flex flex-col items-center justify-center gap-1 w-full text-on-accent font-semibold text-footnote"
           style={{ background: "var(--color-negative)" }}
         >
           <svg

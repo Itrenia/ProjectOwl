@@ -388,7 +388,7 @@ export default function ItemAssigner({
   const activeParticipant = participants.find((p) => p.id === activeUser);
   const activeTone = activeParticipant
     ? avatarTone(activeParticipant.name)
-    : "var(--color-blueberry-600)";
+    : "var(--hero-from)";
 
   if (!mounted) return null;
 
@@ -863,7 +863,7 @@ export default function ItemAssigner({
             handleConfirm();
           }}
           disabled={unassignedCount > 0 || !reconciled}
-          className="pressable-cta w-full rounded-[12px] text-body font-semibold text-white disabled:opacity-40"
+          className="pressable-cta w-full rounded-[12px] text-body font-semibold text-on-accent disabled:opacity-40"
           style={{ minHeight: 52, background: "var(--color-blueberry-600)" }}
         >
           {unassignedCount > 0

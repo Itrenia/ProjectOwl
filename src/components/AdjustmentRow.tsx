@@ -92,7 +92,7 @@ export default function AdjustmentRow({
             width: 34,
             minHeight: 36,
             background: "var(--color-blueberry-600)",
-            color: "white",
+            color: "var(--color-on-accent)",
           }}
         >
           {isPercent ? "%" : "$"}
