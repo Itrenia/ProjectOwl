@@ -31,9 +31,10 @@ prior entries are written (`## YYYY-MM-DD — Title`, then `### Done` /
 ```bash
 npm run dev       # normal development server
 npm run testmode  # dev server with debug UI + mock scan enabled (no LLM calls)
+npm run demo      # in-memory demo on :3100 — no Postgres, no keys; resets on restart
 ```
 
-Both serve at [http://localhost:3000](http://localhost:3000).
+`dev` and `testmode` serve at [http://localhost:3000](http://localhost:3000).
 
 - `npm run dev` — normal mode. Receipt scans call the real Gemini API
   (needs `GEMINI_API_KEY` in `.env.local`).
@@ -72,7 +73,8 @@ suite (`npm run test:settlement`) runs against an in-memory PGlite
 (Postgres-in-WASM) instance — also self-contained, no local Postgres needed.
 `npm run test:sw` replays deploy scenarios against the real `public/sw.js` in a
 `node:vm` sandbox (no browser, no server); it's Node-only, so it has no `/debug`
-equivalent.
+equivalent. `npm run test:group-edit` covers group rename / remove member /
+delete and expense edit against PGlite (wired in through `getDb()`'s demo hook).
 Same suites are also runnable from the browser at `/debug` ("Run tests" under
 each section), backed by `GET /api/debug/simplify-tests` and
 `GET /api/debug/allocation-tests`.

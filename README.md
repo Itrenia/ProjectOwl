@@ -57,6 +57,7 @@ The setup script will:
 ```bash
 npm run dev       # normal development server
 npm run testmode  # dev server with the debug UI + mock scan enabled
+npm run demo      # self-contained demo on :3100, in-memory DB, no setup
 ```
 
 Open [http://localhost:3000](http://localhost:3000). On first visit, pick your name from the seeded users.
@@ -64,6 +65,11 @@ Open [http://localhost:3000](http://localhost:3000). On first visit, pick your n
 `npm run testmode` turns on the in-app debug tools — notably the "🐛 Mock scan"
 option, which loads canned receipts instead of calling the LLM so you can
 exercise item allocation for free. See [Test mode](#test-mode-mock-scan-no-llm-api).
+
+`npm run demo` needs no Postgres, `.env.local` or API key: it starts an
+in-memory PGlite database, seeds demo groups and signs nothing in (pick a user
+on the sign-in screen). Receipt scans use the mock path and the shutter takes
+a sample receipt when there's no camera. Restarting the server resets the data.
 
 ### Reset data
 

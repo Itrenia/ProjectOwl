@@ -1,856 +1,438 @@
 "use client";
 
-import { appFetch, appPath } from "@/lib/app-path";
-
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { appFetch } from "@/lib/app-path";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { getSessionUser } from "@/lib/session";
-import { deriveScannedAdjustments, ZERO_ADJUSTMENTS } from "@/lib/adjustments";
+import { getSessionUser, type SessionUser } from "@/lib/session";
+import { deriveScannedAdjustments, type Adjustments } from "@/lib/adjustments";
+import type { AllocItem } from "@/lib/allocation";
 import { setDraftDirty, guardedNavigate } from "@/lib/draft-guard";
 import { MOCK_SCAN_ENABLED } from "@/lib/debug-config";
-import { MOCK_RECEIPTS } from "@/lib/test-data/allocation-fixtures";
+import { DEMO_RECEIPT } from "@/lib/test-data/demo-receipt";
 import { scanReceipt } from "@/lib/scan-receipt";
-import CalculatorKeypad from "@/components/CalculatorKeypad";
-import ErrorDialog from "@/components/ErrorDialog";
-import BottomSheet from "@/components/BottomSheet";
-import GroupList, { GroupTile } from "@/components/GroupList";
-import ConfirmDialog from "@/components/ConfirmDialog";
-import ItemAssigner, { type AssignmentResult } from "@/components/ItemAssigner";
-import ScanLoader from "@/components/ScanLoader";
-import SlothMark from "@/components/SlothMark";
-import UserAvatar from "@/components/UserAvatar";
-import PayerSheet, { type PayerMode } from "@/components/compose/PayerSheet";
-import SplitSheet, { type SplitMode } from "@/components/compose/SplitSheet";
-import ScanConfirmSheet from "@/components/compose/ScanConfirmSheet";
-import { tapLight, tapMedium, tapError } from "@/lib/haptics";
+import { tapError, tapMedium } from "@/lib/haptics";
+import type { GroupSummary } from "@/lib/actions/groups";
+import type { TransactionWithDetails } from "@/lib/actions/transactions";
+import { isClosedGroup } from "@/lib/groups-view";
+import GroupSelect from "./ui/GroupSelect";
+import { BackPill, usd } from "./ui/kit";
+import { SparkleIcon } from "./ui/icons";
+import Calculator from "./expense/Calculator";
+import DateField, { todayYmd } from "./expense/DateField";
+import ShareSheet, { evenShares, type ShareResult } from "./expense/ShareSheet";
+import ItreAIAssign, { type ItreAIResult } from "./expense/ItreAIAssign";
+import { ErrorScreen, LoadingScreen, ScanScreen } from "./expense/ItreAIScreens";
+import { AmountCard, FieldLabel, PaidSplitCard } from "./expense/parts";
 
-type Overlay = null | "payer" | "split" | "assign";
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+type Stage = "form" | "scan" | "loading" | "error" | "assign" | "finish";
+type ScanData = typeof DEMO_RECEIPT;
+
+/** Rebuild a saved expense's item claims as per-item share lists. */
+function savedAssignments(tx: TransactionWithDetails) {
+  return tx.items.map((it) =>
+    tx.itemAssignments.filter((a) => a.itemId === it.id).map((a) => ({ userId: a.userId, shareAmount: a.shareAmount }))
+  );
+}
 
 /**
- * Add an expense, on one screen.
+ * New Expense / Edit Expense, and the ItreAI flow that hangs off it.
  *
- * Replaces the four-step AddTransactionWizard. Group, description and amount sit
- * together; who paid and how it's split open as focused overlays and come
- * straight back. Payments are not creatable here at all — settle-up is the one
- * door into that flow.
+ * The form is one screen: amount (calculator), name, group, date, then "Paid
+ * by" and "Split with" drawers. ItreAI is a detour (camera → reading → claim
+ * items) that comes back to a "Finish ItreAI Expense" version of the same
+ * form, with the split filled in from the claimed items.
  *
- * Overlays rather than routes: /transactions/new is one of four pages mounted
- * simultaneously inside PageSlider, so child routes would break its index maths
- * and let you swipe sideways mid-flow.
- *
- * The receipt scan is not a separate branch — it's a shortcut to a custom
- * split. Scan fills the amount and description, you pick who was there, assign
- * items, and land back on Custom amounts with everyone's share pre-computed and
- * a per-person breakdown to check it against.
+ * New expenses live permanently inside PageSlider, so the form resets itself
+ * after saving rather than relying on unmount.
  */
-export default function ExpenseComposer() {
+export default function ExpenseComposer({
+  editing,
+  onCancelEdit,
+  onSaved,
+}: {
+  /** An existing expense to edit. Omit for a new one. */
+  editing?: TransactionWithDetails;
+  onCancelEdit?: () => void;
+  onSaved?: () => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const queryGroupId = searchParams.get("groupId") || "";
+  const isEdit = !!editing;
 
-  const [user, setUser] = useState<any>(null);
-  const [groups, setGroups] = useState<any[]>([]);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
 
-  // Compose fields
-  const [groupId, setGroupId] = useState(queryGroupId);
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState(0);
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  // userId → amount contributed. One entry is the ordinary case; several means
-  // the bill went across multiple cards.
-  const [payers, setPayers] = useState<Record<string, number>>({});
-  const [payerMode, setPayerMode] = useState<PayerMode>("single");
+  const [groupId, setGroupId] = useState(editing?.groupId ?? queryGroupId);
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [amount, setAmount] = useState(editing?.totalAmount ?? 0);
+  const [date, setDate] = useState(editing?.transactionDate?.slice(0, 10) ?? todayYmd());
+  const [payer, setPayer] = useState<ShareResult>(() => initialPayer(editing));
+  const [split, setSplit] = useState<ShareResult | null>(() => initialSplit(editing));
+  // A saved itemised expense keeps its items until its split is changed by hand.
+  const [keptItems, setKeptItems] = useState(() => (editing && editing.items.length > 0 ? editing : null));
 
-  // Split
-  const [participants, setParticipants] = useState<string[]>([]);
-  const [splitMode, setSplitMode] = useState<SplitMode>("equal");
-  const [splitValues, setSplitValues] = useState<Record<string, number>>({});
+  const [stage, setStage] = useState<Stage>("form");
+  const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments } | null>(null);
+  const [ai, setAi] = useState<ItreAIResult | null>(null);
+  const [scanError, setScanError] = useState<string | undefined>();
+  const lastPhoto = useRef<File | null>(null);
+  const scanRun = useRef(0);
 
-  // Scan. `assignment` is held independently of splitMode so toggling the
-  // segmented control can never discard a pass-the-phone session.
-  const [scanItems, setScanItems] = useState<any[]>([]);
-  // The raw extraction payload — tax/service/discount are read off it below.
-  const [scanResult, setScanResult] = useState<any>(null);
-  const [assignment, setAssignment] = useState<AssignmentResult | null>(null);
-  const [scanning, setScanning] = useState(false);
-
-  // UI
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  const [keypad, setKeypad] = useState<null | { target: "total" | string }>(null);
+  const [sheet, setSheet] = useState<null | "payer" | "split" | "amount">(null);
   const [saving, setSaving] = useState(false);
-  // Confirm which group the receipt belongs to before opening the camera.
-  const [confirmingScan, setConfirmingScan] = useState(false);
-  // A group change that would destroy scanned work, held for confirmation.
-  const [pendingGroupId, setPendingGroupId] = useState<string | null>(null);
-  const [pickingGroup, setPickingGroup] = useState(false);
-  const [dialogError, setDialogError] = useState<{ title: string; message: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) return;
-    setUser(currentUser);
-    // Default: you paid the whole thing. The amount is reconciled to the bill
-    // total whenever it changes (see the effect below).
-    setPayers({ [currentUser.id]: 0 });
-
-    appFetch(`/api/groups?userId=${currentUser.id}`)
+    const me = getSessionUser();
+    if (!me) return;
+    setUser(me);
+    setPayer((p) => (p.selected.length ? p : { mode: "simple", selected: [me.id], values: {} }));
+    appFetch(`/api/groups?userId=${me.id}`)
       .then((r) => r.json())
       .then((json) => {
-        if (!json.success) return;
-        setGroups(json.data);
-        if (!queryGroupId && json.data[0]) setGroupId(json.data[0].id);
+        if (json.success) setGroups((json.data as GroupSummary[]).filter((g) => !isClosedGroup(g) || g.id === editing?.groupId));
       })
-      .catch(() => setGroups([]));
-  }, [queryGroupId]);
+      .catch(() => {});
+  }, [editing?.groupId]);
 
-  const group = useMemo(
-    () => groups.find((g: any) => g.id === groupId),
-    [groups, groupId]
-  );
-  const members = useMemo(() => group?.members ?? [], [group]);
-
-  // Changing group invalidates people chosen from the previous one.
+  // ?groupId= from a group page's ADD.
   useEffect(() => {
-    setParticipants([]);
-    setSplitValues({});
-    setAssignment(null);
-    setScanItems([]);
-    setSplitMode("equal");
-  }, [groupId]);
+    if (!isEdit && queryGroupId) setGroupId(queryGroupId);
+  }, [queryGroupId, isEdit]);
 
-  /**
-   * Change group, asking first when it would throw work away.
-   *
-   * Changing groupId resets participants, the scan and the item assignment —
-   * people chosen from one group aren't members of another, so the split can't
-   * survive the move. That's correct but destructive, and after a
-   * pass-the-phone session it's minutes of work. Silent is the wrong shape for
-   * it; the reset itself stays exactly as it was.
-   */
-  const requestGroupChange = (nextId: string) => {
-    if (nextId === groupId) return;
-    const hasWork = scanItems.length > 0 || assignment !== null;
-    if (hasWork) {
-      setPendingGroupId(nextId);
-      return;
-    }
-    setGroupId(nextId);
+  const group = groups.find((g) => g.id === groupId);
+  const members = useMemo(() => group?.members ?? editing?.participants.map((p) => p.user) ?? [], [group, editing]);
+  const nameOf = (id: string) => (id === user?.id ? "You" : members.find((m) => m.id === id)?.name ?? "Someone");
+
+  // ── Resolved money ──────────────────────────────────────────────
+  const shares = useMemo<Record<string, number>>(() => {
+    if (ai) return ai.totals;
+    if (split) return split.mode === "simple" ? evenShares(split.selected, amount) : split.values;
+    if (keptItems) return Object.fromEntries(keptItems.participants.map((p) => [p.user.id, p.shareAmount]));
+    return {};
+  }, [ai, split, keptItems, amount]);
+  const shareSum = round2(Object.values(shares).reduce((a, b) => a + b, 0));
+  const payers = useMemo<Record<string, number>>(
+    () => (payer.mode === "simple" ? (payer.selected[0] ? { [payer.selected[0]]: amount } : {}) : payer.values),
+    [payer, amount]
+  );
+  const paidSum = round2(Object.values(payers).reduce((a, b) => a + b, 0));
+
+  const hasSplit = Object.keys(shares).length > 0;
+  const splitGap = hasSplit ? round2(amount - shareSum) : 0;
+  const payGap = round2(amount - paidSum);
+  const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit;
+  const canSave = ready && Math.abs(splitGap) < 0.01 && Math.abs(payGap) < 0.01;
+
+  const splitLabel = !split ? "Split with…" : split.mode === "simple" ? `Split evenly (${split.selected.length})` : "Custom split";
+  const payerIds = Object.keys(payers);
+  const primaryPayer = payerIds.reduce((a, b) => ((payers[a] ?? 0) >= (payers[b] ?? 0) ? a : b), payerIds[0] ?? "");
+
+  // ── Draft guard (new expenses only) ─────────────────────────────
+  const dirty = !isEdit && pathname === "/transactions/new" && (title.trim().length > 0 || amount > 0 || !!split || !!ai);
+  useEffect(() => {
+    if (isEdit) return;
+    setDraftDirty(dirty);
+    return () => setDraftDirty(false);
+  }, [dirty, isEdit]);
+
+  const reset = () => {
+    setTitle("");
+    setAmount(0);
+    setDate(todayYmd());
+    setSplit(null);
+    setAi(null);
+    setScanned(null);
+    setStage("form");
+    setSaveError(null);
+    if (user) setPayer({ mode: "simple", selected: [user.id], values: {} });
   };
 
-  // A lone payer always covers the whole bill, so their contribution tracks the
-  // total automatically. With several payers the amounts are set by hand and
-  // are left alone — reconciliation is surfaced in PayerSheet instead.
-  useEffect(() => {
-    setPayers((prev) => {
-      const ids = Object.keys(prev);
-      if (ids.length !== 1) return prev;
-      if (prev[ids[0]] === amount) return prev;
-      return { [ids[0]]: amount };
-    });
-  }, [amount]);
+  const changeGroup = (id: string) => {
+    if (id === groupId) return;
+    setGroupId(id);
+    // People from one group aren't in another: the split and claims go.
+    setSplit(null);
+    setAi(null);
+    setKeptItems(null);
+    if (user) setPayer({ mode: "simple", selected: [user.id], values: {} });
+  };
 
-  /** Even split with the rounding remainder on the last participant —
-   *  same rule the API's split-sum check expects. */
-  const evenShares = useCallback(
-    (ids: string[], total: number) => {
-      const each = Math.round((total / ids.length) * 100) / 100;
-      const out: Record<string, number> = {};
-      ids.forEach((id) => (out[id] = each));
-      const diff = Math.round((total - each * ids.length) * 100) / 100;
-      if (ids.length > 0 && Math.abs(diff) > 0.001) {
-        const last = ids[ids.length - 1];
-        out[last] = Math.round((out[last] + diff) * 100) / 100;
-      }
-      return out;
-    },
-    []
-  );
-
-  /** Resolved shares for saving and for display. */
-  const shares = useMemo(() => {
-    if (participants.length === 0) return {};
-    if (splitMode === "equal") return evenShares(participants, amount);
-    return splitValues;
-  }, [participants, splitMode, splitValues, amount, evenShares]);
-
-  const payerIds = useMemo(() => Object.keys(payers), [payers]);
-  /** Primary payer — biggest contributor, for the ledger card and activity feed. */
-  const primaryPayer = useMemo(
-    () =>
-      payerIds.length === 0
-        ? ""
-        : payerIds.reduce((a, b) => ((payers[a] ?? 0) >= (payers[b] ?? 0) ? a : b)),
-    [payerIds, payers]
-  );
-
-  const payerLabel = useMemo(() => {
-    if (payerIds.length === 0) return "someone";
-    const name = (id: string) =>
-      id === user?.id ? "you" : members.find((m: any) => m.id === id)?.name ?? "someone";
-    if (payerIds.length === 1) return name(payerIds[0]);
-    const others = payerIds.length - 1;
-    return `${name(primaryPayer)} +${others}`;
-  }, [payerIds, primaryPayer, members, user]);
-
-  // Tax / service charge / discount as read off the receipt.
-  const scannedAdjustments = useMemo(
-    () => (scanResult ? deriveScannedAdjustments(scanResult) : ZERO_ADJUSTMENTS),
-    [scanResult]
-  );
-
-  const splitLabel =
-    participants.length === 0
-      ? "split with…"
-      : splitMode === "equal"
-      ? "split equally"
-      : assignment
-      ? "split by item"
-      : "custom amounts";
-
-  const totalAllocated = participants.reduce(
-    (s, id) => s + (shares[id] ?? 0),
-    0
-  );
-  const canSave =
-    !!groupId &&
-    description.trim().length > 0 &&
-    amount > 0 &&
-    participants.length > 0 &&
-    Math.abs(totalAllocated - amount) < 0.01 &&
-    payerIds.length > 0 &&
-    Math.abs(payerIds.reduce((t, id) => t + (payers[id] ?? 0), 0) - amount) < 0.01;
-
-  /**
-   * Tell the nav whether leaving would throw work away.
-   *
-   * PageSlider keeps /transactions/new mounted as one of four tabs, so
-   * swiping to another tab doesn't unmount this — it just abandons the draft
-   * silently. A half-assigned receipt is exactly the thing people only notice
-   * is gone afterwards, so leaving has to ask first.
-   *
-   * "Progress" means anything beyond the blank form: a description typed, an
-   * amount entered, people chosen, or a receipt scanned. An untouched form is
-   * free to leave and shouldn't nag.
-   */
-  const onComposerRoute = pathname === "/transactions/new";
-  const hasProgress =
-    onComposerRoute &&
-    (description.trim().length > 0 ||
-      amount > 0 ||
-      participants.length > 0 ||
-      scanItems.length > 0);
-
-  useEffect(() => {
-    setDraftDirty(hasProgress);
-    return () => setDraftDirty(false);
-  }, [hasProgress]);
-
-  /**
-   * Discard the draft and leave.
-   *
-   * Routed through guardedNavigate so it goes through the same confirmation
-   * every other exit does — and clears the draft flag first, since choosing
-   * Cancel IS the answer to "are you sure".
-   */
-  const handleCancel = () => {
+  const cancel = () => {
+    if (isEdit) return onCancelEdit?.();
+    // Cancel is itself the answer to "discard this?", so no second prompt.
     setDraftDirty(false);
+    reset();
     guardedNavigate(() => router.push("/"));
   };
 
-  // ── Scan ──────────────────────────────────────────────────────────
-  // A scan is cancellable: bumping scanRun invalidates whatever is in flight,
-  // so a late response (or a late mock timer) is silently dropped instead of
-  // yanking the user into the assignment flow after they backed out (#69).
-  const scanRun = useRef(0);
-  const mockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const applyScan = (data: any) => {
-    setScanResult(data);
-    setAmount(data.total_price || 0);
-    setScanItems(data.menu ?? []);
-    if (data.merchant && !description) setDescription(data.merchant);
-    setAssignment(null);
-    setSplitMode("custom");
-    // Straight into "who was there" — the item assignment needs people first.
-    setOverlay("split");
+  // ── ItreAI ──────────────────────────────────────────────────────
+  const applyScan = (data: ScanData) => {
+    const items: AllocItem[] = (data.menu ?? []).map((m) => ({ nm: m.nm || "Item", price: m.price || 0, cnt: m.cnt || 1 }));
+    setScanned({ items, adjustments: deriveScannedAdjustments(data) });
+    if (data.merchant && !title) setTitle(data.merchant);
+    setAi(null);
+    setStage("assign");
   };
 
-  const handleScan = async (file: File) => {
+  const runScan = async (file: File, forceFail = false) => {
+    lastPhoto.current = file;
     const run = ++scanRun.current;
-    setScanning(true);
-    try {
-      const outcome = await scanReceipt(file);
-      if (scanRun.current !== run) return; // cancelled — drop the result
-      if (outcome.ok) {
-        applyScan(outcome.data);
-      } else {
-        tapError();
-        setDialogError({
-          title: outcome.failure.title,
-          message: outcome.failure.message,
-        });
-      }
-    } finally {
-      // scanReceipt() reports failures rather than throwing, but keep this in
-      // `finally` regardless: anything that escapes must still clear the
-      // loader, or the user is stuck on a spinner with no way back.
-      if (scanRun.current === run) setScanning(false);
+    setStage("loading");
+    if (MOCK_SCAN_ENABLED) {
+      // Demo / testmode: no LLM call. The design's receipt after a short read.
+      setTimeout(() => {
+        if (scanRun.current !== run) return;
+        if (forceFail) {
+          setScanError(undefined);
+          setStage("error");
+        } else applyScan(DEMO_RECEIPT);
+      }, forceFail ? 300 : 1600);
+      return;
+    }
+    const outcome = await scanReceipt(file);
+    if (scanRun.current !== run) return; // cancelled while reading
+    if (outcome.ok) applyScan(outcome.data as unknown as ScanData);
+    else {
+      tapError();
+      setScanError(outcome.failure.message);
+      setStage("error");
     }
   };
 
-  /** Abandon an in-flight scan and return to the form. */
-  const handleCancelScan = () => {
+  const cancelScan = () => {
     scanRun.current++;
-    if (mockTimer.current) {
-      clearTimeout(mockTimer.current);
-      mockTimer.current = null;
-    }
-    setScanning(false);
+    setStage(ai ? "finish" : "form");
   };
 
-  /** Test mode: skip the LLM and load a canned receipt. */
-  const handleMockScan = () => {
-    const run = ++scanRun.current;
-    setScanning(true);
-    mockTimer.current = setTimeout(() => {
-      mockTimer.current = null;
-      if (scanRun.current !== run) return; // cancelled — drop the result
-      applyScan(MOCK_RECEIPTS[0].data);
-      setScanning(false);
-    }, 1400);
-  };
-
-  // ── Save ──────────────────────────────────────────────────────────
-  const handleSave = async () => {
+  // ── Save ────────────────────────────────────────────────────────
+  const save = async () => {
     if (!canSave || !user) return;
     setSaving(true);
+    setSaveError(null);
     tapMedium();
+    const items = ai
+      ? ai.items.map((it) => ({ name: it.nm, quantity: it.cnt ?? 1, price: it.price }))
+      : keptItems
+        ? keptItems.items.map((it) => ({ name: it.name, quantity: it.quantity, price: it.price }))
+        : undefined;
+    const itemAssignments = ai ? ai.assignmentsByItem : keptItems ? savedAssignments(keptItems) : undefined;
     try {
-      const res = await appFetch("/api/transactions", {
-        method: "POST",
+      const res = await appFetch(isEdit ? `/api/transactions?id=${editing!.id}` : "/api/transactions", {
+        method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: description.trim(),
+          title: title.trim(),
           totalAmount: amount,
           paidByUserId: primaryPayer,
-          // Only sent when the bill genuinely went across several cards; a
-          // single payer is implied by paidByUserId, as it always was.
-          payers:
-            payerIds.length > 1
-              ? payerIds.map((id) => ({ userId: id, amountPaid: payers[id] ?? 0 }))
-              : undefined,
+          payers: payerIds.length > 1 ? payerIds.map((id) => ({ userId: id, amountPaid: payers[id] })) : undefined,
           groupId,
           transactionDate: date,
-          participants: participants.map((id) => ({
-            userId: id,
-            shareAmount: shares[id] ?? 0,
-          })),
-          items:
-            scanItems.length > 0
-              ? scanItems.map((it: any) => ({
-                  name: it.nm || "Item",
-                  quantity: it.cnt || 1,
-                  price: it.price || 0,
-                }))
-              : undefined,
+          participants: Object.entries(shares).map(([userId, shareAmount]) => ({ userId, shareAmount })),
+          items,
+          itemAssignments,
         }),
       });
       const json = await res.json();
-      if (json.success) {
-        window.location.href = appPath("/activity");
-        return;
-      }
+      if (!json.success) throw new Error(json.error || "Couldn't save this expense");
+      if (isEdit) return onSaved?.();
+      const savedGroup = groupId;
+      setDraftDirty(false);
+      reset();
+      router.push(`/groups/${savedGroup}`);
+    } catch (e) {
       tapError();
-      setDialogError({
-        title: "Couldn't save",
-        message: json.error || "Something went wrong saving this expense.",
-      });
-    } catch {
-      tapError();
-      setDialogError({
-        title: "Couldn't reach the server",
-        message: "Check your connection and try again.",
-      });
+      setSaveError(e instanceof Error ? e.message : "Couldn't save this expense");
     } finally {
       setSaving(false);
     }
   };
 
-  if (!user) {
-    return (
-      <main className="min-h-full flex items-center justify-center p-4">
-        <p className="text-body text-ink-muted">Sign in to add an expense.</p>
-      </main>
+  if (!user) return null;
+
+  // ── Full-screen ItreAI steps, portalled out of PageSlider's transform ──
+  const overlay = (node: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(node, document.body));
+  if (stage === "scan") return overlay(<ScanScreen onCancel={cancelScan} onNext={(f) => runScan(f)} sample={MOCK_SCAN_ENABLED} />);
+  if (stage === "loading") {
+    return overlay(
+      <LoadingScreen
+        onCancel={cancelScan}
+        onDemoFail={MOCK_SCAN_ENABLED ? () => lastPhoto.current && runScan(lastPhoto.current, true) : undefined}
+      />
     );
   }
-
-  if (scanning) return <ScanLoader onCancel={handleCancelScan} />;
-
-  // ── Overlays ──────────────────────────────────────────────────────
-  if (overlay === "payer") {
-    return (
-      <>
-        <PayerSheet
-          members={members}
-          currentUserId={user.id}
-          amount={amount}
-          payers={payers}
-          onPayersChange={setPayers}
-          mode={payerMode}
-          onModeChange={setPayerMode}
-          onEditAmount={(userId) => setKeypad({ target: `payer:${userId}` })}
-          onClose={() => setOverlay(null)}
-        />
-        {keypad?.target.startsWith("payer:") && (
-          <CalculatorKeypad
-            open
-            initialValue={payers[keypad.target.slice(6)] ?? 0}
-            title={`${
-              members.find((m: any) => m.id === keypad.target.slice(6))?.name ??
-              "Payer"
-            } paid`}
-            onConfirm={(v) => {
-              setPayers((prev) => ({ ...prev, [keypad.target.slice(6)]: v }));
-              setKeypad(null);
-            }}
-          />
-        )}
-      </>
+  if (stage === "error") {
+    return overlay(
+      <ErrorScreen
+        message={scanError}
+        onRetry={() => (lastPhoto.current ? runScan(lastPhoto.current) : setStage("scan"))}
+        onManual={() => setStage("form")}
+        onRetake={() => setStage("scan")}
+      />
     );
   }
-
-  if (overlay === "assign") {
-    return (
-      <ItemAssigner
-        items={scanItems.map((it: any, i: number) => ({
-          id: i,
-          nm: it.nm || "Item",
-          price: it.price || 0,
-          cnt: it.cnt || 1,
-        }))}
-        participants={participants.map((id) => ({
-          id,
-          name: members.find((m: any) => m.id === id)?.name ?? "",
-        }))}
-        initialUnitState={assignment?.unitState}
-        initialEditedItems={assignment?.items}
-        // Tax / service / discount read off the receipt: seeds the adjustment
-        // rows and is what the allocation screen's "Reset to scan" restores.
-        scannedAdjustments={scannedAdjustments}
-        scannedTotal={scanResult?.total_price}
-        initialAdjustments={assignment?.adjustments}
-        initialTotal={assignment?.total}
-        onConfirm={(result) => {
-          setAssignment(result);
-          setSplitValues(result.totals);
-          setSplitMode("custom");
-          // result.total is the reconciled receipt total — items PLUS tax and
-          // discount. Summing item prices here instead would leave the amount
-          // short by the adjustment while the shares already included it, so
-          // the split could never reconcile and Save would never enable.
-          setAmount(result.total);
-          setScanItems(result.items);
-          setOverlay("split");
+  if (stage === "assign" && scanned) {
+    return overlay(
+      <ItreAIAssign
+        groups={groups}
+        groupId={groupId}
+        onGroupChange={changeGroup}
+        members={members}
+        meId={user.id}
+        items={ai?.items ?? scanned.items}
+        initialUnitState={ai?.unitState}
+        initialAdjustments={ai?.adjustments ?? scanned.adjustments}
+        onCancel={() => setStage(ai ? "finish" : "form")}
+        onDone={(r) => {
+          setAi(r);
+          setAmount(r.total);
+          setSplit(null);
+          setKeptItems(null);
+          setStage("finish");
         }}
-        // Step back to picking people, keeping the draft.
-        onBack={() => setOverlay("split")}
-        // Abandon the allocation entirely.
-        onCancel={() => setOverlay(null)}
       />
     );
   }
 
-  if (overlay === "split") {
-    const needsAssignment = scanItems.length > 0 && !assignment;
-    return (
-      <>
-        <SplitSheet
-          members={members}
-          currentUserId={user.id}
-          amount={amount}
-          participants={participants}
-          onParticipantsChange={(ids) => {
-            setParticipants(ids);
-            if (splitMode === "custom" && !assignment) {
-              setSplitValues(ids.length ? evenShares(ids, amount) : {});
-            }
-          }}
-          mode={splitMode}
-          onModeChange={(m) => {
-            setSplitMode(m);
-            // Returning to custom restores the receipt amounts if there are
-            // any; otherwise seed from an even split so the fields aren't 0.
-            if (m === "custom") {
-              setSplitValues(
-                assignment
-                  ? assignment.totals
-                  : participants.length
-                  ? evenShares(participants, amount)
-                  : {}
-              );
-            }
-          }}
-          values={splitMode === "custom" ? splitValues : shares}
-          onValuesChange={setSplitValues}
-          assignment={assignment}
-          needsAssignment={needsAssignment}
-          onAssignItems={() => setOverlay("assign")}
-          onEditItems={() => setOverlay("assign")}
-          onEditAmount={(userId) => setKeypad({ target: userId })}
-          onClose={() => setOverlay(null)}
-        />
-        {keypad &&
-          keypad.target !== "total" &&
-          !keypad.target.startsWith("payer:") && (
-          <CalculatorKeypad
-            open
-            initialValue={splitValues[keypad.target] ?? 0}
-            title={`${
-              members.find((m: any) => m.id === keypad.target)?.name ?? "Share"
-            }'s share`}
-            onConfirm={(v) => {
-              setSplitValues((prev) => ({ ...prev, [keypad.target]: v }));
-              setKeypad(null);
-            }}
-          />
-        )}
-      </>
-    );
-  }
+  // ── The form ────────────────────────────────────────────────────
+  const finishing = stage === "finish" && !!ai;
+  const heading = isEdit ? "Edit Expense" : finishing ? "Finish ItreAI Expense" : "New Expense";
+  const amountHint = finishing ? "Scanned by ItreAI" : amount > 0 ? "Tap to edit the total" : "Tap to enter the total";
+  const groupName = group?.name ?? editing?.groupName ?? "";
+  const gapKind = Math.abs(splitGap) >= 0.01 ? "split" : Math.abs(payGap) >= 0.01 ? "payment" : null;
+  const gap = gapKind === "split" ? splitGap : payGap;
 
-  // ── Compose ───────────────────────────────────────────────────────
   return (
-    <main className="min-h-full px-4 max-w-lg mx-auto content-with-floating-nav">
-      {/* Header. Title centred between two actions of unequal weight —
-          Cancel is plain text, Save is the filled pill. */}
-      <div
-        className="flex items-center gap-2 py-3 mb-5"
-        style={{ borderBottom: "1px solid var(--color-hairline)" }}
-      >
-        <button
-          onClick={handleCancel}
-          className="pressable text-callout font-medium -ml-2 px-2"
-          style={{ color: "var(--color-ink-muted)", minHeight: 44, minWidth: 76 }}
-        >
-          Cancel
-        </button>
-        <h1 className="flex-1 text-center text-callout font-bold text-ink">
-          New expense
-        </h1>
-        <button
-          onClick={handleSave}
-          disabled={!canSave || saving}
-          className="pressable px-5 rounded-full text-callout font-semibold text-on-accent disabled:opacity-35"
-          style={{ minHeight: 42, minWidth: 76, background: "var(--color-blueberry-600)" }}
-        >
+    <main className="ds-page min-h-full flex flex-col">
+      {finishing && (
+        <div className="flex items-center justify-between mt-2">
+          <BackPill label="Back to ItreAI Expense" onClick={() => setStage("assign")} />
+          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-9 !text-[13px] !w-[84px]">Cancel</button>
+        </div>
+      )}
+      <div className={`flex items-center justify-between ${finishing ? "mt-3 mb-3" : "mt-6 mb-5"}`}>
+        <h1 className="ds-title">{heading}</h1>
+        {!finishing && (
+          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-10 !w-[124px] !text-[13px]">Cancel</button>
+        )}
+      </div>
+
+      <AmountCard amount={amount} hint={amountHint} onTap={finishing ? undefined : () => setSheet("amount")} />
+
+      <div className="mt-6">
+        <FieldLabel>Expense name</FieldLabel>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Ramen night" maxLength={80} className="ds-field" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 mt-5 relative z-10">
+        <div>
+          <FieldLabel>Group</FieldLabel>
+          <GroupSelect groups={groups} value={groupId} onChange={changeGroup} />
+        </div>
+        <div>
+          <FieldLabel>Date</FieldLabel>
+          <DateField value={date} onChange={setDate} />
+        </div>
+      </div>
+
+      <div className="mt-6">
+        <PaidSplitCard
+          payerName={nameOf(primaryPayer || user.id)}
+          payerCount={payerIds.length}
+          onPayer={groupId ? () => setSheet("payer") : undefined}
+          splitLabel={splitLabel}
+          splitByAI={!!ai || (!!keptItems && !split)}
+          splitHint={ai ? "Tap to edit" : undefined}
+          splitWarn={gapKind === "split"}
+          onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
+        />
+      </div>
+
+      {ready && gapKind && (
+        <div className="text-center mt-6">
+          <p className="text-[13px] font-bold ds-neg">
+            {usd(gap)} of the {gapKind} is {gap > 0 ? "unaccounted" : "over"}. Fix it to save.
+          </p>
+          <p className="text-[11.5px] text-[var(--ds-muted)] mt-1">
+            Tap &quot;{gapKind === "split" ? (ai ? "Split by ItreAI" : splitLabel) : "Paid by"}&quot; to finish allocating.
+          </p>
+        </div>
+      )}
+      {saveError && <p className="text-[13px] ds-neg text-center mt-5" role="alert">{saveError}</p>}
+
+      <div className="mt-auto pt-10 flex gap-3">
+        <button type="button" onClick={save} disabled={!canSave || saving} className="ds-btn ds-btn-primary flex-1">
           {saving ? "Saving…" : "Save"}
         </button>
-      </div>
-
-      {/* Amount leads: it's the one field you always fill, and the only one
-          worth a whole card. */}
-      <button
-        onClick={() => {
-          tapLight();
-          setKeypad({ target: "total" });
-        }}
-        className="card-lift pressable w-full px-5 py-6 text-center mb-6"
-        aria-label="Set the amount"
-      >
-        <span className="block text-footnote font-bold text-ink-muted uppercase tracking-widest">
-          Amount
-        </span>
-        <span className="flex items-baseline justify-center gap-1.5 mt-2">
-          <span
-            className="text-title1 font-bold"
-            style={{ color: amount > 0 ? "var(--color-ink-muted)" : "var(--color-blueberry-300)" }}
-          >
-            $
-          </span>
-          <span
-            className="font-bold tabular"
-            style={{
-              fontSize: "3rem",
-              lineHeight: 1,
-              letterSpacing: "-1.5px",
-              color: amount > 0 ? "var(--color-ink)" : "var(--color-blueberry-300)",
-            }}
-          >
-            {amount > 0 ? amount.toFixed(2) : "0.00"}
-          </span>
-        </span>
-        <span className="block text-subhead text-ink-muted mt-2.5">
-          {participants.length === 0
-            ? "Tap to enter the total"
-            : `Split between ${participants.length} ${
-                participants.length === 1 ? "person" : "people"
-              }`}
-        </span>
-      </button>
-
-      {/* Description */}
-      <label className="block mb-4">
-        <span className="block text-subhead font-bold text-ink mb-1.5">
-          What was it for?
-        </span>
-        <input
-          type="text"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Ramen in Shinjuku"
-          className="w-full px-4 rounded-[14px] text-callout text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-blueberry-500"
-          style={{
-            minHeight: 54,
-            background: "var(--color-surface)",
-            border: "1px solid var(--color-hairline)",
-          }}
-        />
-      </label>
-
-      {/* Group and date share a row — both are short, and neither deserves a
-          full line of its own. Date moved off the keypad to sit here, where
-          it's visible without opening anything. */}
-      <div className="grid grid-cols-2 gap-3 mb-6">
-        <div className="block min-w-0">
-          <span className="block text-subhead font-bold text-ink mb-1.5">Group</span>
-          {/* A sheet rather than a native select, matching the picker on Home
-              — the OS wheel can't show each group's colour, and on a
-              half-width field it truncates the name to almost nothing. */}
-          <button
-            type="button"
-            onClick={() => {
-              tapLight();
-              setPickingGroup(true);
-            }}
-            aria-haspopup="dialog"
-            aria-expanded={pickingGroup}
-            className="pressable w-full flex items-center gap-2 px-3 rounded-[14px] text-left"
-            style={{
-              minHeight: 54,
-              background: "var(--color-surface)",
-              border: "1px solid var(--color-hairline)",
-            }}
-          >
-            {group ? (
-              <GroupTile group={group} size={26} />
-            ) : (
-              <span
-                className="w-6 h-6 shrink-0"
-                style={{ borderRadius: 8, background: "var(--color-blueberry-300)" }}
-                aria-hidden
-              />
-            )}
-            <span className="flex-1 min-w-0 text-callout font-medium text-ink truncate">
-              {group?.name ?? "No groups yet"}
-            </span>
-            <svg
-              width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="var(--color-ink-muted)" strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round"
-              className="shrink-0" aria-hidden
-            >
-              <path d="M6 9l6 6 6-6" />
-            </svg>
+        {!finishing && (
+          <button type="button" onClick={() => setStage("scan")} disabled={!groupId} className="ds-btn ds-btn-ai w-[108px] disabled:opacity-60">
+            <SparkleIcon size={20} />
+            ItreAI
           </button>
-        </div>
-
-        <label className="block min-w-0">
-          <span className="block text-subhead font-bold text-ink mb-1.5">Date</span>
-          <div
-            className="flex items-center gap-2 px-3 rounded-[14px]"
-            style={{
-              minHeight: 54,
-              background: "var(--color-surface)",
-              border: "1px solid var(--color-hairline)",
-            }}
-          >
-            <svg
-              width="19" height="19" viewBox="0 0 24 24" fill="none"
-              stroke="var(--color-blueberry-600)" strokeWidth="1.75"
-              strokeLinecap="round" strokeLinejoin="round"
-              className="shrink-0" aria-hidden
-            >
-              <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-              <path d="M3.5 9.5h17M8 3.5V6M16 3.5V6" />
-            </svg>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="flex-1 min-w-0 bg-transparent text-callout font-medium text-ink focus:outline-none"
-              style={{ minHeight: 44 }}
-            />
-          </div>
-        </label>
+        )}
       </div>
 
-      {/* Reads as a sentence rather than a settings list — the two variable
-          parts are the tappable bits, so the line says what it is and what
-          you can change in the same breath. */}
-      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-1 mt-5 text-callout text-ink-muted">
-        <span>Paid by</span>
-        <button
-          onClick={() => {
-            tapLight();
-            setOverlay("payer");
-          }}
-          className="pressable-sm inline-flex items-center gap-1.5 px-2 rounded-[8px] font-semibold"
-          style={{
-            minHeight: 44,
-            color: "var(--color-blueberry-600)",
-            background: "var(--color-blueberry-100)",
-          }}
-        >
-          {primaryPayer && (
-            <UserAvatar
-              name={
-                members.find((m: any) => m.id === primaryPayer)?.name ??
-                user.name
-              }
-              size="sm"
-            />
-          )}
-          {payerLabel}
-        </button>
-        <span>and</span>
-        <button
-          onClick={() => {
-            tapLight();
-            setOverlay("split");
-          }}
-          className="pressable-sm inline-flex items-center px-2 rounded-[8px] font-semibold"
-          style={{
-            minHeight: 44,
-            color: "var(--color-blueberry-600)",
-            background: "var(--color-blueberry-100)",
-          }}
-        >
-          {splitLabel}
-        </button>
-      </div>
-
-      {participants.length > 0 && (
-        <p className="text-footnote text-ink-muted mt-2">
-          {participants.length}{" "}
-          {participants.length === 1 ? "person" : "people"}
-          {splitMode === "equal" && amount > 0
-            ? ` · $${(amount / participants.length).toFixed(2)} each`
-            : ""}
-        </p>
-      )}
-
-      {/* ItreAI — floating, above the nav island. */}
-      <button
-        onClick={() => {
-          tapLight();
-          setConfirmingScan(true);
-        }}
-        className="pressable fixed right-5 z-30 flex items-center gap-2 pl-3 pr-4 rounded-full text-white shadow-lg"
-        style={{
-          bottom: "calc(var(--nav-clearance) + 0.5rem)",
-          minHeight: 56,
-          background:
-            "linear-gradient(135deg, var(--ai-from) 0%, var(--ai-to) 100%)",
-          boxShadow:
-            "0 6px 20px color-mix(in srgb, var(--color-blueberry-900) 30%, transparent)",
-        }}
-        aria-label="Scan a receipt with ItreAI"
-      >
-        <SlothMark size={34} />
-        <span className="text-callout font-semibold">ItreAI</span>
-      </button>
-
-      <BottomSheet
-        open={pickingGroup}
-        onClose={() => setPickingGroup(false)}
-        label="Choose a group"
-      >
-        <h3 className="text-title2 font-bold text-ink mb-4">Group</h3>
-        <GroupList
-          groups={groups}
-          selectedGroupId={groupId}
-          onSelect={(id) => {
-            // Goes through the guard, so switching after a scan still asks
-            // before it throws the receipt away.
-            requestGroupChange(id);
-            setPickingGroup(false);
-          }}
-        />
-      </BottomSheet>
-
-      <ScanConfirmSheet
-        open={confirmingScan}
-        groups={groups}
-        selectedGroupId={groupId}
-        onGroupChange={requestGroupChange}
-        onClose={() => setConfirmingScan(false)}
-        onConfirm={() => {
-          setConfirmingScan(false);
-          if (MOCK_SCAN_ENABLED) {
-            handleMockScan();
-            return;
-          }
-          // The sheet's exit animation and the file picker both want the main
-          // thread; let the sheet finish before the camera takes over.
-          setTimeout(() => document.getElementById("itreai-file")?.click(), 220);
+      <Calculator
+        open={sheet === "amount"}
+        value={amount}
+        onClose={() => setSheet(null)}
+        onDone={(v) => {
+          setAmount(v);
+          setSheet(null);
         }}
       />
-
-      <input
-        id="itreai-file"
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) handleScan(file);
-          e.target.value = "";
+      <ShareSheet
+        open={sheet === "payer"}
+        kind="payer"
+        members={members}
+        meId={user.id}
+        total={amount}
+        groupName={groupName}
+        initial={{ ...payer, values: payers }}
+        onClose={() => setSheet(null)}
+        onDone={(r) => {
+          setPayer(r);
+          setSheet(null);
         }}
       />
-
-      {/* Amount keypad — the only place the date is editable. */}
-      {keypad?.target === "total" && (
-        <CalculatorKeypad
-          open
-          initialValue={amount}
-          title="Amount"
-          onConfirm={(v) => {
-            setAmount(v);
-            // Keep an even split in step with the new total.
-            if (splitMode === "equal" && participants.length) {
-              setSplitValues(evenShares(participants, v));
-            }
-            setKeypad(null);
-          }}
-        />
-      )}
-
-      {/* Destructive variant, so it can't be dismissed by a stray swipe or a
-          backdrop tap — losing a receipt to a mis-flick is the thing this
-          exists to prevent. */}
-      <ConfirmDialog
-        open={pendingGroupId !== null}
-        variant="danger"
-        title="Clear the scanned receipt?"
-        message={`Moving this to ${
-          groups.find((g: any) => g.id === pendingGroupId)?.name ?? "another group"
-        } clears the scanned items and everything assigned so far — the people you picked aren't in that group. You'd need to scan and assign it again.`}
-        confirmLabel="Change group"
-        cancelLabel="Keep this receipt"
-        onConfirm={() => {
-          if (pendingGroupId) setGroupId(pendingGroupId);
-          setPendingGroupId(null);
+      <ShareSheet
+        open={sheet === "split"}
+        kind="split"
+        members={members}
+        meId={user.id}
+        total={amount}
+        groupName={groupName}
+        initial={split ?? { mode: keptItems ? "custom" : "simple", selected: keptItems ? Object.keys(shares) : members.map((m) => m.id), values: shares }}
+        onClose={() => setSheet(null)}
+        onDone={(r) => {
+          setSplit(r);
+          setKeptItems(null);
+          setSheet(null);
         }}
-        onCancel={() => setPendingGroupId(null)}
-      />
-
-      <ErrorDialog
-        open={!!dialogError}
-        title={dialogError?.title}
-        message={dialogError?.message || ""}
-        onDismiss={() => setDialogError(null)}
       />
     </main>
   );
+}
+
+function initialPayer(tx?: TransactionWithDetails): ShareResult {
+  if (!tx) return { mode: "simple", selected: [], values: {} };
+  const list = (tx.payers ?? []).filter((p) => p.user);
+  if (list.length > 1) {
+    return { mode: "custom", selected: list.map((p) => p.user!.id), values: Object.fromEntries(list.map((p) => [p.user!.id, p.amountPaid])) };
+  }
+  return { mode: "simple", selected: [tx.paidByUserId], values: {} };
+}
+
+function initialSplit(tx?: TransactionWithDetails): ShareResult | null {
+  if (!tx || tx.items.length > 0) return null;
+  const ids = tx.participants.map((p) => p.user.id);
+  const values = Object.fromEntries(tx.participants.map((p) => [p.user.id, p.shareAmount]));
+  const even = evenShares(ids, tx.totalAmount);
+  const isEven = ids.every((id) => Math.abs((even[id] ?? 0) - values[id]) < 0.011);
+  return { mode: isEven ? "simple" : "custom", selected: ids, values };
 }

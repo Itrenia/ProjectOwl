@@ -131,9 +131,8 @@ export default function DebugMenu() {
       {/* Floating trigger button */}
       <button
         onClick={() => setOpen(!open)}
-        className="fixed left-3 bottom-20 z-40 w-10 h-10 flex items-center justify-center
-                   bg-amber-400 text-white rounded-full shadow-lg
-                   hover:bg-amber-500 transition-colors text-lg"
+        className="fixed left-3 z-40 w-10 h-10 flex items-center justify-center bg-white/90 border border-[rgb(31_31_31/0.12)] rounded-full shadow-md text-lg"
+        style={{ bottom: "calc(var(--nav-clearance) + 8px)" }}
         title="Debug menu"
         aria-label="Open debug menu"
       >
@@ -144,20 +143,20 @@ export default function DebugMenu() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="fixed left-3 bottom-[7.5rem] z-50 w-64 bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden">
+          <div className="ds-menu fixed left-3 z-50 w-64 overflow-hidden text-[#1f1f1f]" style={{ bottom: "calc(var(--nav-clearance) + 56px)" }}>
             {/* Header */}
-            <div className="px-4 py-2.5 border-b border-gray-100 bg-amber-50">
-              <h3 className="text-xs font-semibold text-amber-800 uppercase tracking-wider">
+            <div className="px-4 py-2.5 border-b border-[rgb(31_31_31/0.08)]">
+              <h3 className="text-[12px] font-bold uppercase tracking-wider">
                 🐛 Debug Menu
               </h3>
-              <p className="text-[10px] text-amber-600 mt-0.5">
+              <p className="text-[10.5px] text-[rgb(31_31_31/0.55)] mt-0.5">
                 {pathname}
               </p>
             </div>
 
             {/* DB Actions */}
-            <div className="px-4 py-2.5 border-b border-gray-100">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+            <div className="px-4 py-2.5 border-b border-[rgb(31_31_31/0.08)]">
+              <p className="text-[11px] font-bold text-[rgb(31_31_31/0.55)] uppercase tracking-wider mb-1.5">
                 Database
               </p>
               <div className="space-y-1">
@@ -165,7 +164,7 @@ export default function DebugMenu() {
                   <button
                     key={action}
                     onClick={() => handleDbAction(action)}
-                    className="w-full text-left text-xs text-red-600 hover:bg-red-50 px-2 py-1.5 rounded-md transition-colors"
+                    className="w-full text-left text-[12.5px] font-bold text-[#9e3b32] hover:bg-black/5 px-2 py-1.5 rounded-md transition-colors"
                   >
                     {action}
                   </button>
@@ -173,7 +172,7 @@ export default function DebugMenu() {
               </div>
               <a
                 href={appPath("/debug")}
-                className="block text-xs text-blue-600 hover:bg-blue-50 px-2 py-1.5 rounded-md mt-1 transition-colors"
+                className="block text-[12.5px] font-bold underline hover:bg-black/5 px-2 py-1.5 rounded-md mt-1 transition-colors"
               >
                 Go to full debug page →
               </a>
@@ -181,7 +180,7 @@ export default function DebugMenu() {
 
             {/* Error simulators */}
             <div className="px-4 py-2.5">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+              <p className="text-[11px] font-bold text-[rgb(31_31_31/0.55)] uppercase tracking-wider mb-1.5">
                 Error simulators
               </p>
               {hasSimulators ? (
@@ -193,7 +192,7 @@ export default function DebugMenu() {
                         setOpen(false);
                         handleSimulate(err.title, err.message);
                       }}
-                      className="w-full text-left text-xs text-gray-700 hover:bg-gray-100 px-2 py-1.5 rounded-md transition-colors"
+                      className="w-full text-left text-[12.5px] hover:bg-black/5 px-2 py-1.5 rounded-md transition-colors"
                     >
                       {err.label}
                     </button>
@@ -205,14 +204,14 @@ export default function DebugMenu() {
                         setOpen(false);
                         handleSimulate(err.title, err.message);
                       }}
-                      className="w-full text-left text-xs text-gray-700 hover:bg-gray-100 px-2 py-1.5 rounded-md transition-colors"
+                      className="w-full text-left text-[12.5px] hover:bg-black/5 px-2 py-1.5 rounded-md transition-colors"
                     >
                       {err.label}
                     </button>
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-gray-400 italic">
+                <p className="text-[11px] text-[rgb(31_31_31/0.45)] italic">
                   No page-specific simulators for this page.
                 </p>
               )}

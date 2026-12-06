@@ -3,7 +3,7 @@
 import { appFetch, appPath } from "@/lib/app-path";
 
 import { useState, useEffect } from "react";
-import UserAvatar from "@/components/UserAvatar";
+import { PersonAvatar } from "@/components/ui/kit";
 import { authMode } from "@/lib/auth/mode";
 
 /**
@@ -15,17 +15,27 @@ import { authMode } from "@/lib/auth/mode";
  */
 export default function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center px-4">
-      <div className="text-5xl mb-4">🦉</div>
-      <h1 className="text-2xl font-bold text-ink mb-2">ProjectOwl</h1>
-
-      {authMode() === "telegram" ? (
-        <TelegramLogin />
-      ) : authMode() === "supabase" ? (
-        <GoogleLogin />
-      ) : (
-        <MockUserPicker onSignedIn={onSignedIn} />
-      )}
+    <main className="ds-canvas min-h-dvh">
+      <div className="ds-page min-h-dvh flex flex-col" style={{ paddingTop: "calc(var(--top-clearance) + 24px)", paddingBottom: "calc(28px + env(safe-area-inset-bottom, 0px))" }}>
+        <div className="flex-1 flex flex-col items-center justify-center text-center py-10">
+          <div className="w-[88px] h-[88px] rounded-[26px] bg-[#1f1f1f] text-[#f5f4f7] flex items-center justify-center text-[34px] font-bold shadow-lg">IS</div>
+          <h1 className="text-[34px] font-bold mt-6 leading-tight">ItreSplit</h1>
+          <p className="text-[15px] text-[var(--ds-muted)] mt-2 max-w-[300px] leading-snug">Split receipts with friends, without the math.</p>
+          <p className="text-[11.5px] text-[var(--ds-muted)] mt-4 opacity-80">an ItreApps product</p>
+        </div>
+        <div className="w-full">
+          {authMode() === "telegram" ? (
+            <TelegramLogin />
+          ) : authMode() === "supabase" ? (
+            <GoogleLogin />
+          ) : (
+            <MockUserPicker onSignedIn={onSignedIn} />
+          )}
+          <p className="text-center text-[11px] text-[var(--ds-muted)] mt-5 px-6 leading-snug">
+            By continuing you agree to the Terms of Service and Privacy Policy.
+          </p>
+        </div>
+      </div>
     </main>
   );
 }
@@ -46,11 +56,11 @@ function TelegramLogin() {
   };
   return (
     <>
-      <p className="text-sm text-ink-muted mb-8">Sign in with Telegram to split expenses with friends.</p>
-      <button onClick={signIn} className="px-6 py-3 bg-surface-raised border border-[var(--border)] rounded-xl text-sm font-semibold">
+      <button type="button" onClick={signIn} className="ds-btn w-full !h-[56px] !rounded-[28px] !text-[16px] gap-3 text-[#1f1f1f]" style={{ background: "#BAC8E0", border: "1.5px solid #1f1f1f" }}>
+        <TelegramIcon />
         Continue with Telegram
       </button>
-      {error && <p role="alert" className="mt-4 text-sm text-negative">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-center text-[13px] ds-neg">{error}</p>}
     </>
   );
 }
@@ -85,19 +95,20 @@ function GoogleLogin() {
 
   return (
     <>
-      <p className="text-sm text-ink-muted mb-8">Sign in to split receipts with friends</p>
-      <button
-        onClick={signIn}
-        disabled={busy}
-        className="flex items-center gap-3 px-6 py-3 bg-surface-raised border border-[var(--border)] rounded-xl shadow-sm hover:bg-canvas disabled:opacity-50 transition-colors"
-      >
+      <button type="button" onClick={signIn} disabled={busy} className="ds-btn w-full !h-[56px] !rounded-[28px] !text-[16px] gap-3 bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)] disabled:opacity-50">
         <GoogleIcon />
-        <span className="text-sm font-semibold text-ink">
-          {busy ? "Redirecting…" : "Continue with Google"}
-        </span>
+        {busy ? "Redirecting…" : "Continue with Google"}
       </button>
-      {error && <p className="mt-4 text-sm text-negative">⚠ {error}</p>}
+      {error && <p role="alert" className="mt-4 text-center text-[13px] ds-neg">{error}</p>}
     </>
+  );
+}
+
+function TelegramIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M21.4 3.6 2.9 10.8c-1.3.5-1.3 1.2-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.5-1.5Zm-3.6 3.6-8.6 7.8-.3 3.6-1.5-4.8 10-6.3c.5-.3.9 0 .4.3Z" />
+    </svg>
   );
 }
 
@@ -113,7 +124,7 @@ function GoogleIcon() {
 }
 
 function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -173,53 +184,35 @@ function MockUserPicker({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <>
-      <p className="text-sm text-ink-muted mb-8">Who are you? (local dev)</p>
+      <p className="text-[13px] font-bold mb-2 px-1">Sign in as (demo)</p>
 
-      {error && <p className="mb-4 text-sm text-negative">⚠ {error}</p>}
+      {error && <p role="alert" className="mb-3 text-[13px] ds-neg">{error}</p>}
 
-      <div className="space-y-2 w-full max-w-xs">
-        {users.map((user: any) => (
+      <div className="ds-card !rounded-[20px] p-2 max-h-[38dvh] overflow-y-auto">
+        {users.map((user: { id: string; name: string }) => (
           <button
             key={user.id}
+            type="button"
             onClick={() => selectUser(user.id)}
             disabled={busy}
-            className="w-full flex items-center gap-3 px-4 py-3 bg-[var(--card)] border border-[var(--border)] rounded-xl hover:bg-canvas disabled:opacity-50 transition-colors"
+            className="w-full flex items-center gap-3 px-2.5 h-[52px] rounded-[14px] text-left hover:bg-black/5 disabled:opacity-50"
           >
-            <UserAvatar name={user.name} size="sm" />
-            <span className="text-sm font-medium text-ink">{user.name}</span>
+            <PersonAvatar name={user.name} size={34} />
+            <span className="text-[14px] font-bold">{user.name}</span>
           </button>
         ))}
       </div>
 
-      <button
-        onClick={() => setShowCreate(!showCreate)}
-        className="mt-4 text-sm text-[var(--primary)] font-medium hover:underline"
-      >
-        {showCreate ? "Cancel" : "+ Create new user"}
+      <button type="button" onClick={() => setShowCreate(!showCreate)} className="mt-3 w-full text-center text-[13px] font-bold underline">
+        {showCreate ? "Cancel" : "Create a new user"}
       </button>
 
       {showCreate && (
-        <div className="mt-3 w-full max-w-xs space-y-2">
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Name"
-            className="w-full px-3 py-2 text-sm border border-[var(--border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
-          />
-          <input
-            type="email"
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            placeholder="Email"
-            className="w-full px-3 py-2 text-sm border border-[var(--border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
-          />
-          <button
-            onClick={createUser}
-            disabled={busy || !newName.trim() || !newEmail.trim()}
-            className="w-full px-4 py-2 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-lg hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
-          >
-            {busy ? "Working..." : "Create & sign in"}
+        <div className="mt-3 space-y-2">
+          <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name" className="ds-field w-full !h-[48px] px-4 text-[14px]" />
+          <input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email" className="ds-field w-full !h-[48px] px-4 text-[14px]" />
+          <button type="button" onClick={createUser} disabled={busy || !newName.trim() || !newEmail.trim()} className="ds-btn ds-btn-primary w-full">
+            {busy ? "Working…" : "Create & sign in"}
           </button>
         </div>
       )}

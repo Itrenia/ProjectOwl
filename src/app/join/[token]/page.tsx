@@ -1,18 +1,12 @@
 "use client";
 
 import { appFetch } from "@/lib/app-path";
-
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
-
-interface InvitePreview {
-  token: string;
-  group: { id: string; name: string; color: string | null };
-  invitedBy: string;
-  memberCount: number;
-  alreadyMember: boolean;
-}
+import type { InvitePreview } from "@/lib/actions/invites";
+import { GroupAvatar, PersonAvatar, groupTone } from "@/components/ui/kit";
+import { LinkIcon } from "@/components/ui/icons";
+import { nameList } from "@/lib/groups-view";
 
 /**
  * Invite landing page. Signed-out visitors see the LoginScreen (AppShell)
@@ -30,87 +24,70 @@ export default function JoinPage() {
   useEffect(() => {
     appFetch(`/api/invites/${token}`)
       .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setPreview(json.data);
-        else setError(json.error || "This invite link is invalid or has expired");
-      })
-      .catch(() => setError("Failed to connect to the server"))
+      .then((json) => (json.success ? setPreview(json.data) : setError(json.error || "This invite link is invalid or has expired.")))
+      .catch(() => setError("Couldn't reach the server."))
       .finally(() => setLoading(false));
   }, [token]);
 
   const join = async () => {
     if (!preview) return;
+    if (preview.alreadyMember) return router.push(`/groups/${preview.group.id}`);
     setJoining(true);
     setError(null);
     try {
-      const res = await appFetch(`/api/invites/${token}`, { method: "POST" });
-      const json = await res.json();
-      if (json.success) {
-        router.push(`/groups/${json.data.groupId}`);
-      } else {
-        setError(json.error || "Failed to join the group");
-        setJoining(false);
-      }
+      const json = await appFetch(`/api/invites/${token}`, { method: "POST" }).then((r) => r.json());
+      if (json.success) return router.push(`/groups/${json.data.groupId}`);
+      setError(json.error || "Couldn't join the group");
     } catch {
-      setError("Failed to connect to the server");
-      setJoining(false);
+      setError("Couldn't reach the server.");
     }
+    setJoining(false);
   };
 
-  if (loading) {
-    return <main className="min-h-dvh" />;
-  }
+  if (loading) return <main className="min-h-dvh" />;
 
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center px-4 pb-24">
+    <main className="ds-page min-h-dvh flex flex-col justify-center" style={{ paddingBottom: "var(--nav-clearance)" }}>
       {preview ? (
-        <>
-          <div
-            className="w-16 h-16 rounded-full mb-4 flex items-center justify-center text-2xl"
-            style={{ backgroundColor: preview.group.color ?? "#60a5fa" }}
-          >
-            👥
+        <section className="ds-card !rounded-[28px] px-6 py-8 text-center">
+          <p className="text-[13px] text-[var(--ds-muted)]">{preview.invitedBy} invited you to join</p>
+          <div className="flex justify-center mt-5">
+            <GroupAvatar name={preview.group.name} tone={groupTone(preview.group)} size={72} ring />
           </div>
-          <h1 className="text-2xl font-bold text-ink mb-1">{preview.group.name}</h1>
-          <p className="text-sm text-ink-muted mb-8">
-            {preview.invitedBy} invited you ·{" "}
-            {preview.memberCount} member{preview.memberCount === 1 ? "" : "s"}
+          <h1 className="text-[26px] font-bold mt-4 leading-tight">{preview.group.name}</h1>
+          <div className="flex justify-center mt-5 -space-x-2">
+            {preview.memberNames.slice(0, 5).map((n) => (
+              <PersonAvatar key={n} name={n} size={36} ring />
+            ))}
+          </div>
+          <p className="text-[12.5px] text-[var(--ds-muted)] mt-3">
+            {preview.memberCount} member{preview.memberCount === 1 ? "" : "s"} · {nameList(preview.memberNames.map((n) => n.split(" ")[0]))}
           </p>
-
-          {preview.alreadyMember ? (
-            <Link
-              href={`/groups/${preview.group.id}`}
-              className="px-8 py-3 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] transition-colors"
-            >
-              You&apos;re already in — open group
-            </Link>
-          ) : (
-            <button
-              onClick={join}
-              disabled={joining}
-              className="px-8 py-3 text-sm font-semibold text-on-accent bg-[var(--primary)] rounded-xl hover:bg-[var(--primary-hover)] disabled:opacity-50 transition-colors"
-            >
-              {joining ? "Joining..." : "Join group"}
+          <div className="mt-7 space-y-3">
+            <button type="button" onClick={join} disabled={joining} className="ds-btn ds-btn-primary w-full">
+              {preview.alreadyMember ? "You're in, open group" : joining ? "Joining…" : "Join group"}
             </button>
-          )}
-          {error && <p className="mt-4 text-sm text-negative">⚠ {error}</p>}
-        </>
+            <button type="button" onClick={() => router.push("/groups")} className="ds-btn ds-btn-pill w-full !h-[50px] !rounded-[25px] !text-[15px] !bg-white/80">
+              Not now
+            </button>
+          </div>
+          {error && <p role="alert" className="mt-4 text-[13px] ds-neg">{error}</p>}
+        </section>
       ) : (
-        <>
-          <div className="text-5xl mb-4">🔗</div>
-          <h1 className="text-xl font-bold text-ink mb-2">Invite not found</h1>
-          <p className="text-sm text-ink-muted mb-8 text-center">
+        <section className="ds-card !rounded-[28px] px-6 py-10 text-center">
+          <div className="w-[72px] h-[72px] mx-auto rounded-full bg-[rgb(158_59_50/0.1)] ds-neg flex items-center justify-center">
+            <LinkIcon size={30} />
+          </div>
+          <h1 className="text-[22px] font-bold mt-5">Invite not found</h1>
+          <p className="text-[13px] text-[var(--ds-muted)] mt-2 leading-snug">
             {error ?? "This invite link is invalid or has expired."}
             <br />
-            Ask for a fresh link, or get added by email.
+            Ask for a fresh link.
           </p>
-          <Link
-            href="/groups"
-            className="px-6 py-2.5 text-sm font-semibold text-[var(--primary)] border border-[var(--border)] rounded-xl hover:bg-canvas transition-colors"
-          >
+          <button type="button" onClick={() => router.push("/groups")} className="ds-btn ds-btn-primary w-full mt-7">
             Go to my groups
-          </Link>
-        </>
+          </button>
+        </section>
       )}
     </main>
   );

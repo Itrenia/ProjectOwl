@@ -1,190 +1,127 @@
 "use client";
 
 import { appFetch } from "@/lib/app-path";
+import { useCallback, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { getSessionUser, type SessionUser } from "@/lib/session";
+import type { ActivityWithDetails } from "@/lib/actions/activities";
+import { useLoadOnEnter } from "@/lib/groups-view";
+import { ErrorNote, PageHeader, Spinner, usd } from "@/components/ui/kit";
+import { ArrowRight, CloseIcon, DollarIcon, PencilIcon, PlusIcon } from "@/components/ui/icons";
 
-import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
-import {
-  ReceiptIcon,
-  NoteIcon,
-  GroupAddedIcon,
-  MemberAddedIcon,
-  LinkJoinedIcon,
-} from "@/components/ActivityIcons";
-import PullToRefresh from "@/components/PullToRefresh";
-import { getSessionUser } from "@/lib/session";
+/** "2026-12-06 10:12:00" → local Date (stored as local wall-clock time). */
+const parse = (s: string) => new Date(s.replace(" ", "T"));
 
-/**
- * Activity tab — a feed of everything that happened across all groups the
- * user belongs to (transactions, settlements, groups created, members added).
- */
+function bucketOf(d: Date, now: Date): "Today" | "This week" | "Earlier" {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (d >= start) return "Today";
+  if (d >= new Date(start.getTime() - 6 * 86400000)) return "This week";
+  return "Earlier";
+}
+
+function whenLabel(d: Date, bucket: string) {
+  if (bucket === "Today") return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (bucket === "This week") return d.toLocaleDateString("en-US", { weekday: "short" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+type Look = { icon: ReactNode; bg: string; tone?: "ds-pos" | "ds-neg"; text: string; muted?: boolean; href: string };
+
+function lookOf(a: ActivityWithDetails, meId: string): Look {
+  const actor = a.userId === meId ? "You" : a.userName;
+  const other = a.relatedUserId === meId ? "you" : a.relatedUserName ?? "someone";
+  const title = a.transactionTitle ?? "an expense";
+  const toTx = a.transactionId ? `/transactions/${a.transactionId}` : `/groups/${a.groupId}`;
+  const toGroup = `/groups/${a.groupId}`;
+  switch (a.type) {
+    case "transaction":
+      return { icon: <PlusIcon size={18} />, bg: "#BAC8E0", text: `${actor} added ${title}`, href: toTx };
+    case "payment":
+    case "settlement":
+      return { icon: <DollarIcon size={18} />, bg: "rgb(47 107 79 / 0.16)", tone: "ds-pos", text: `${actor} paid ${other}`, href: a.type === "payment" ? toTx : toGroup };
+    case "transaction_edited":
+      return { icon: <PencilIcon size={16} />, bg: "#E4E2EA", text: `${actor} edited ${title}`, href: toTx };
+    case "transaction_deleted":
+      return { icon: <CloseIcon size={16} />, bg: "rgb(158 59 50 / 0.14)", tone: "ds-neg", text: `${actor} deleted ${title}`, muted: true, href: toGroup };
+    case "group_created":
+      return { icon: <PlusIcon size={18} />, bg: "#E6DCDA", text: `${actor} created ${a.groupName}`, href: toGroup };
+    case "member_added":
+      return { icon: <ArrowRight size={16} />, bg: "#E6DCDA", text: `${actor} added ${other}`, href: toGroup };
+    case "member_joined":
+    default:
+      return { icon: <ArrowRight size={16} />, bg: "#E6DCDA", text: `${actor} joined ${a.groupName}`, href: toGroup };
+  }
+}
+
+/** Everything that changed across your groups, newest first. */
 export default function ActivityPage() {
-  const [user, setUser] = useState<any>(null);
-  const [activities, setActivities] = useState<any[]>([]);
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [items, setItems] = useState<ActivityWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback((currentUser: { id: string }) => {
+  const load = useCallback(() => {
+    const me = getSessionUser();
+    setUser(me);
+    if (!me) return setLoading(false);
     setError(null);
-    return appFetch(`/api/activities?userId=${currentUser.id}`)
+    appFetch(`/api/activities?userId=${me.id}`)
       .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setActivities(json.data);
-        else setError(json.error || "Failed to load activity");
-      })
-      .catch(() => setError("Failed to connect to the server"))
+      .then((json) => (json.success ? setItems(json.data) : setError(json.error || "Couldn't load activity")))
+      .catch(() => setError("Couldn't reach the server"))
       .finally(() => setLoading(false));
   }, []);
+  useLoadOnEnter("/activity", load);
 
-  useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) {
-      setLoading(false);
-      return;
-    }
-    setUser(currentUser);
-    loadData(currentUser);
-  }, [loadData]);
+  if (loading) return <Spinner />;
+  if (!user) return null;
 
-  if (!user) {
-    return (
-      <main className="min-h-full flex items-center justify-center p-4">
-        <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
-      </main>
-    );
+  const now = new Date();
+  const sections: [string, ActivityWithDetails[]][] = [];
+  for (const a of items) {
+    const b = bucketOf(parse(a.createdAt), now);
+    const last = sections[sections.length - 1];
+    if (last && last[0] === b) last[1].push(a);
+    else sections.push([b, [a]]);
   }
 
   return (
-    <PullToRefresh onRefresh={() => loadData(user)}>
-    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto">
-      <h1 className="text-title1 font-bold text-ink mb-5">Activity</h1>
-
-      {/* Error banner */}
-      {error && (
-        <div className="mb-4 px-4 py-3 bg-negative-tint border border-negative-soft rounded-xl text-sm text-negative">
-          ⚠ {error}
-        </div>
+    <main className="ds-page">
+      <PageHeader title="Activity" subtitle="Everything that changed in your groups" />
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {items.length === 0 && !error && (
+        <p className="text-center text-[14px] text-[var(--ds-muted)] py-10">Nothing yet. Add an expense and it&apos;ll show up here.</p>
       )}
-
-      {loading ? (
-        <div className="flex justify-center py-8">
-          <div className="animate-spin w-6 h-6 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
-        </div>
-      ) : activities.length === 0 ? (
-        <div className="card-lift px-5 py-10 text-center">
-          <p className="text-subhead text-ink-muted">
-            Nothing yet. Add an expense and it&apos;ll show up here.
-          </p>
-        </div>
-      ) : (
-        <div className="card-lift" style={{ overflow: "hidden" }}>
-          {activities.map((a, i) => (
-            <ActivityRow
-              key={a.id}
-              activity={a}
-              currentUserId={user.id}
-              first={i === 0}
-            />
-          ))}
-        </div>
-      )}
+      {sections.map(([label, list]) => (
+        <section key={label} className="mb-5">
+          <h2 className="text-[13px] font-bold text-[var(--ds-muted)] mb-2 px-1">{label}</h2>
+          <ul className="ds-card !rounded-[20px] overflow-hidden">
+            {list.map((a, i) => {
+              const look = lookOf(a, user.id);
+              const showAmount = a.amount != null && ["transaction", "payment", "settlement", "transaction_edited", "transaction_deleted"].includes(a.type);
+              return (
+                <li key={a.id} className={i ? "border-t border-[rgb(31_31_31/0.07)]" : ""}>
+                  <button type="button" onClick={() => router.push(look.href)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
+                    <span className={`w-10 h-10 shrink-0 rounded-[12px] flex items-center justify-center ${look.tone ?? "text-[#1f1f1f]"}`} style={{ background: look.bg }}>
+                      {look.icon}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] font-bold truncate">{look.text}</span>
+                      <span className="block text-[11.5px] text-[var(--ds-muted)] truncate">
+                        {a.groupName} · {whenLabel(parse(a.createdAt), label)}
+                      </span>
+                    </span>
+                    {showAmount && (
+                      <span className={`text-[14px] font-bold tabular shrink-0 ${look.muted ? "line-through text-[var(--ds-muted)]" : ""}`}>{usd(a.amount!)}</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </main>
-    </PullToRefresh>
-  );
-}
-
-/** One activity feed entry. */
-function ActivityRow({
-  activity,
-  currentUserId,
-  first = false,
-}: {
-  activity: any;
-  currentUserId: string;
-  first?: boolean;
-}) {
-  const a = activity;
-  const actor = a.userId === currentUserId ? "You" : a.userName;
-  const related =
-    a.relatedUserId === currentUserId ? "you" : a.relatedUserName ?? "someone";
-
-  const date = new Date(a.createdAt.replace(" ", "T")).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
-
-  let Icon = ReceiptIcon;
-  let title: React.ReactNode = actor;
-
-  switch (a.type) {
-    case "transaction":
-      Icon = ReceiptIcon;
-      title = a.transactionTitle || "Expense";
-      break;
-    case "payment":
-    case "settlement":
-      Icon = NoteIcon;
-      title = `${actor} paid ${related}`;
-      break;
-    case "group_created":
-      Icon = GroupAddedIcon;
-      title = `${actor} created this group`;
-      break;
-    case "member_added":
-      Icon = MemberAddedIcon;
-      title = `${actor} added ${related}`;
-      break;
-    case "member_joined":
-      Icon = LinkJoinedIcon;
-      title = `${actor} joined via invite link`;
-      break;
-  }
-
-  const isMoney = a.type === "transaction" || a.type === "payment" || a.type === "settlement";
-
-  // Transaction and payment rows deep-link to the transaction, everything
-  // else to the group.
-  const href =
-    (a.type === "transaction" || a.type === "payment") && a.transactionId
-      ? `/transactions/${a.transactionId}`
-      : `/groups/${a.groupId}`;
-
-  return (
-    <Link
-      href={href}
-      className="pressable flex items-center gap-3 px-4 py-3.5"
-      style={first ? undefined : { borderTop: "1px solid var(--color-hairline)" }}
-    >
-      {/* The disc is filled with the page ground, so it reads as a well
-          pressed into the card rather than a second object sitting on it. */}
-      <span
-        className="shrink-0 grid place-items-center rounded-full"
-        style={{
-          width: 40,
-          height: 40,
-          background: "var(--color-canvas)",
-          color: "var(--color-ink-muted)",
-        }}
-      >
-        <Icon />
-      </span>
-
-      <span className="flex-1 min-w-0">
-        <span className="block text-callout font-bold text-ink truncate">
-          {title}
-        </span>
-        <span className="block text-footnote text-ink-muted truncate">
-          {actor} &middot; {a.groupName} &middot; {date}
-        </span>
-      </span>
-
-      {isMoney && a.amount != null && (
-        <span className="text-right shrink-0">
-          <span className="block text-callout font-bold text-ink tabular">
-            ${a.amount.toFixed(2)}
-          </span>
-        </span>
-      )}
-    </Link>
   );
 }

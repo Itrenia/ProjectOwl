@@ -30,7 +30,7 @@ export default function OfflineBanner() {
   if (!offline) return null;
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-[60] bg-amber-500 text-white text-xs font-medium text-center py-2 px-4">
+    <div className="fixed top-0 left-0 right-0 z-[60] bg-[#1f1f1f] text-[#f5f4f7] text-[12px] font-bold text-center py-2 px-4">
       You&apos;re offline — showing data from your last sync
     </div>
   );
