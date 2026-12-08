@@ -1,235 +1,133 @@
 "use client";
 
 import { appFetch } from "@/lib/app-path";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getSessionUser, type SessionUser } from "@/lib/session";
+import type { GroupPage, GroupSummary } from "@/lib/actions/groups";
+import { BackPill, ErrorNote, PersonAvatar, Spinner, usd } from "@/components/ui/kit";
+import MarkPaidPopup, { type PendingTransfer } from "@/components/MarkPaidPopup";
 
-import { useState, useEffect, useCallback } from "react";
-import UserAvatar from "@/components/UserAvatar";
-import ErrorDialog from "@/components/ErrorDialog";
-import SettledOverlay from "@/components/SettledOverlay";
-import { getSessionUser } from "@/lib/session";
+type Line = PendingTransfer & { groupId: string; groupName: string };
 
 /**
- * Settle up page — shows personalized "who pays who" view
- * with a toggle for the full optimized settlement plan.
+ * Settle Up across every group: who pays you and who you pay, from each
+ * group's fewest-payments plan. "Mark paid" records money that already came
+ * in; "Pay" opens Record Payment prefilled.
  */
 export default function SettleUpPage() {
-  const [user, setUser] = useState<any>(null);
-  const [balance, setBalance] = useState<any>(null);
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [settling, setSettling] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [celebrating, setCelebrating] = useState(false);
-  const [dialogError, setDialogError] = useState<{ title: string; message: string } | null>(null);
+  const [marking, setMarking] = useState<PendingTransfer | null>(null);
 
-  useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) {
+  const load = useCallback(async () => {
+    const me = getSessionUser();
+    if (!me) return setLoading(false);
+    setUser(me);
+    try {
+      const g = await appFetch(`/api/groups?userId=${me.id}`).then((r) => r.json());
+      if (!g.success) throw new Error(g.error);
+      const open = (g.data as GroupSummary[]).filter((x) => Math.abs(x.yourNet) > 0.005);
+      const pages = await Promise.all(open.map((x) => appFetch(`/api/groups/${x.id}`).then((r) => r.json())));
+      const out: Line[] = [];
+      for (const p of pages) {
+        if (!p.success) continue;
+        const page = p.data as GroupPage;
+        for (const t of page.transferPlan) {
+          if (t.from !== me.id && t.to !== me.id) continue;
+          out.push({ fromUser: t.fromUser, toUser: t.toUser, amount: t.amount, groupId: page.id, groupName: page.name });
+        }
+      }
+      setLines(out);
+    } catch {
+      setError("Couldn't load what's owed");
+    } finally {
       setLoading(false);
-      return;
     }
-    setUser(currentUser);
-
-    appFetch(`/api/balances?userId=${currentUser.id}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setBalance(json.data);
-        else setError(json.error || "Failed to load balances");
-      })
-      .catch(() => setError("Failed to connect to the server"))
-      .finally(() => setLoading(false));
   }, []);
 
-  const handleMarkPaid = useCallback(async (fromUserId: string, toUserId: string, amount: number) => {
-    setSettling(`${fromUserId}-${toUserId}`);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    try {
-      const response = await appFetch("/api/settlements/mark-paid", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fromUserId, toUserId, amount }),
-      });
+  if (loading) return <Spinner />;
+  if (!user) return null;
 
-      const json = await response.json();
-      if (json.success) {
-        // Was this the last outstanding line on either side? If so everything
-        // across every group is clear — the rarer, bigger moment.
-        const openLines = (balance?.perPerson ?? []).filter(
-          (p: any) => Math.abs(p.amount) > 0.005
-        ).length;
-        if (openLines <= 1) {
-          setCelebrating(true);
-          setTimeout(() => window.location.reload(), 2200);
-        } else {
-          setMessage("Marked as paid");
-          setTimeout(() => window.location.reload(), 1500);
-        }
-      } else {
-        setDialogError({
-          title: "Payment failed",
-          message: json.error || "Failed to record payment. Please try again.",
-        });
-      }
-    } catch (err) {
-      setDialogError({
-        title: "Payment failed",
-        message: "Failed to connect to the server.",
-      });
-    } finally {
-      setSettling(null);
-    }
-  }, [balance]);
+  const owesYou = lines.filter((l) => l.toUser.id === user.id).sort((a, b) => b.amount - a.amount);
+  const youOwe = lines.filter((l) => l.fromUser.id === user.id).sort((a, b) => b.amount - a.amount);
+  const getPaid = owesYou.reduce((s, l) => s + l.amount, 0);
+  const pay = youOwe.reduce((s, l) => s + l.amount, 0);
 
-  if (!user) {
+  const row = (l: Line, incoming: boolean) => {
+    const other = incoming ? l.fromUser : l.toUser;
     return (
-      <main className="min-h-full flex items-center justify-center p-4">
-        <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
-      </main>
+      <li key={`${l.groupId}-${l.fromUser.id}-${l.toUser.id}`} className="ds-card !rounded-[18px] flex items-center gap-3 p-3">
+        <PersonAvatar name={other.name} size={40} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] font-bold truncate">{other.name}</span>
+          <span className="block text-[11.5px] text-[var(--ds-muted)] truncate">{l.groupName}</span>
+        </span>
+        <span className={`text-[15px] font-bold tabular ${incoming ? "ds-pos" : "ds-neg"}`}>{usd(l.amount)}</span>
+        {incoming ? (
+          <button type="button" onClick={() => setMarking(l)} className="ds-btn ds-btn-dark-sm !w-[76px] !h-[32px] !text-[11.5px] !px-0">Mark paid</button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => router.push(`/payments/new?groupId=${l.groupId}&toUserId=${l.toUser.id}&amount=${l.amount}`)}
+            className="ds-btn ds-btn-danger-sm !w-[76px] !h-[32px] !text-[11.5px]"
+          >
+            Pay
+          </button>
+        )}
+      </li>
     );
-  }
-
-  if (loading) {
-    return (
-      <main className="min-h-full flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
-      </main>
-    );
-  }
-
-  if (celebrating) {
-    return (
-      <SettledOverlay
-        title="All square"
-        detail="Nothing outstanding with anyone"
-      />
-    );
-  }
-
-  // Compute pay/owe lists
-  const youOwe = balance?.perPerson?.filter((p: any) => p.amount < 0) ?? [];
-  const owedToYou = balance?.perPerson?.filter((p: any) => p.amount > 0) ?? [];
+  };
 
   return (
-    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto content-with-floating-nav">
-      <div className="flex items-center justify-between mb-6">
+    <main className="ds-page">
+      <BackPill label="Back to Home" onClick={() => router.push("/")} />
+      <h1 className="ds-title mt-5">Settle Up</h1>
+      <p className="text-[13px] text-[var(--ds-muted)] mb-4">Who pays who, across all your groups</p>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <section className="ds-card px-5 py-4 flex justify-between mb-5">
         <div>
-          <h1 className="text-xl font-bold text-ink">Settle Up</h1>
-          <p className="text-sm text-ink-muted mt-0.5">Who pays who</p>
+          <p className="text-[11.5px] text-[var(--ds-muted)]">You get paid</p>
+          <p className="text-[22px] font-bold ds-pos tabular">+{usd(getPaid)}</p>
         </div>
-      </div>
+        <div className="text-right">
+          <p className="text-[11.5px] text-[var(--ds-muted)]">You pay</p>
+          <p className="text-[22px] font-bold ds-neg tabular">-{usd(pay)}</p>
+        </div>
+      </section>
 
-      {/* Error banner */}
-      {error && (
-        <div className="mb-4 px-4 py-3 bg-negative-tint border border-negative-soft rounded-xl text-sm text-negative">
-          ⚠ {error}
-        </div>
+      {lines.length === 0 && <p className="text-center text-[14px] text-[var(--ds-muted)] py-10">You&apos;re all square everywhere.</p>}
+
+      {owesYou.length > 0 && (
+        <section className="mb-5">
+          <h2 className="text-[13px] font-bold ds-pos mb-2 px-1">Owes you</h2>
+          <ul className="space-y-2">{owesYou.map((l) => row(l, true))}</ul>
+        </section>
       )}
-
-      {/* Balance summary */}
-      {balance && (
-        <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 mb-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <p className="text-xs text-ink-muted">You get paid</p>
-              <p className="text-lg font-bold text-[var(--success)]">
-                +${balance.totalOwed.toFixed(2)}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-ink-muted">You pay</p>
-              <p className="text-lg font-bold text-[var(--danger)]">
-                -${balance.totalOwe.toFixed(2)}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {message && (
-        <div className="mb-4 px-4 py-2 bg-positive-tint border border-positive-soft rounded-lg text-sm text-positive">
-          {message}
-        </div>
-      )}
-
-      {/* People who owe you */}
-      {owedToYou.length > 0 && (
-        <div className="mb-6">
-          <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3">
-            Owes you
-          </h2>
-          <div className="space-y-2">
-            {owedToYou.map((p: any) => (
-              <div
-                key={p.user.id}
-                className="flex items-center gap-3 px-4 py-3 bg-[var(--card)] border border-[var(--border)] rounded-xl"
-              >
-                <UserAvatar name={p.user.name} size="sm" />
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-ink">{p.user.name}</p>
-                  <p className="text-xs text-[var(--success)]">
-                    owes you ${Math.abs(p.amount).toFixed(2)}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleMarkPaid(p.user.id, user.id, Math.abs(p.amount))}
-                  disabled={settling === `${p.user.id}-${user.id}`}
-                  className="px-3 py-1.5 text-xs font-medium text-on-accent bg-[var(--success)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
-                >
-                  {settling === `${p.user.id}-${user.id}` ? "..." : "Mark paid"}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* People you owe */}
       {youOwe.length > 0 && (
-        <div className="mb-6">
-          <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3">
-            You owe
-          </h2>
-          <div className="space-y-2">
-            {youOwe.map((p: any) => (
-              <div
-                key={p.user.id}
-                className="flex items-center gap-3 px-4 py-3 bg-[var(--card)] border border-[var(--border)] rounded-xl"
-              >
-                <UserAvatar name={p.user.name} size="sm" />
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-ink">{p.user.name}</p>
-                  <p className="text-xs text-[var(--danger)]">
-                    you owe ${Math.abs(p.amount).toFixed(2)}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleMarkPaid(user.id, p.user.id, Math.abs(p.amount))}
-                  disabled={settling === `${user.id}-${p.user.id}`}
-                  className="px-3 py-1.5 text-xs font-medium text-on-accent bg-[var(--danger)] rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity"
-                >
-                  {settling === `${user.id}-${p.user.id}` ? "..." : "Pay"}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+        <section>
+          <h2 className="text-[13px] font-bold ds-neg mb-2 px-1">You owe</h2>
+          <ul className="space-y-2">{youOwe.map((l) => row(l, false))}</ul>
+        </section>
       )}
 
-      {/* All settled */}
-      {owedToYou.length === 0 && youOwe.length === 0 && (
-        <div className="text-center py-12">
-          <p className="text-3xl mb-2">✅</p>
-          <p className="text-sm text-ink-muted font-medium">All settled up!</p>
-          <p className="text-xs text-ink-muted mt-1">No outstanding balances</p>
-        </div>
-      )}
-
-      {/* Error dialog (POST action failures) */}
-      <ErrorDialog
-        open={!!dialogError}
-        title={dialogError?.title || "Error"}
-        message={dialogError?.message || ""}
-        onDismiss={() => setDialogError(null)}
+      <MarkPaidPopup
+        transfer={marking}
+        meId={user.id}
+        onClose={() => setMarking(null)}
+        onDone={() => {
+          setMarking(null);
+          load();
+        }}
       />
     </main>
   );

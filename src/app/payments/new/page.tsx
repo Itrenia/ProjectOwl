@@ -1,122 +1,108 @@
 "use client";
 
-import { appFetch, appPath } from "@/lib/app-path";
-
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import UserAvatar from "@/components/UserAvatar";
-import ErrorDialog from "@/components/ErrorDialog";
-import SettledOverlay from "@/components/SettledOverlay";
-import { PaymentDiagram } from "@/components/PaymentDiagram";
-import LoadingOverlay from "@/components/LoadingOverlay";
-import { getSessionUser } from "@/lib/session";
-import { ERROR_MESSAGES, mapErrorMessage } from "@/lib/constants";
+import { appFetch } from "@/lib/app-path";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { getSessionUser, type SessionUser } from "@/lib/session";
+import type { GroupPage, GroupSummary } from "@/lib/actions/groups";
+import { isClosedGroup } from "@/lib/groups-view";
+import GroupSelect from "@/components/ui/GroupSelect";
+import { PersonAvatar, usd } from "@/components/ui/kit";
+import Calculator from "@/components/expense/Calculator";
+import DateField, { todayYmd } from "@/components/expense/DateField";
+import { AmountCard, FieldLabel } from "@/components/expense/parts";
 
 /**
- * Record a payment — a transaction of type "payment" that pays another
- * group member a specified amount, reducing what you owe them.
- *
- * Deliberately styled differently from the expense form (green money-transfer
- * look, big centered amount) so it's obvious you're paying someone, not
- * splitting a cost.
- *
- * Deep-link prefills: /payments/new?groupId=xxx&toUserId=yyy&amount=12.34
- * (used by the "Pay" shortcuts on transactions and group settle-up).
+ * Record Payment: money you paid someone outside the app.
+ * Deep link: /payments/new?groupId=…&toUserId=…&amount=…
+ * Picking who you paid fills in what you owe them, if anything.
  */
-export default function NewPaymentPage() {
+function RecordPayment() {
   const router = useRouter();
-  const [isMounted, setIsMounted] = useState(false);
-  const [user, setUser] = useState<any>(null);
-
-  // Slide-up animation on mount
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  const [groups, setGroups] = useState<any[]>([]);
-  const [groupsLoaded, setGroupsLoaded] = useState(false);
-  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
-  const [toUserId, setToUserId] = useState<string>("");
-  const [amount, setAmount] = useState<number>(0);
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-
-  // The group's minimal-transfer settle-up plan, shown as a reference next to
-  // the chosen recipient — same numbers as the group settle-up page.
-  const [plan, setPlan] = useState<any[]>([]);
-
+  const params = useSearchParams();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [groupId, setGroupId] = useState(params.get("groupId") ?? "");
+  const [page, setPage] = useState<GroupPage | null>(null);
+  const [toUserId, setToUserId] = useState(params.get("toUserId") ?? "");
+  const [amount, setAmount] = useState(() => {
+    const a = parseFloat(params.get("amount") ?? "");
+    return Number.isFinite(a) && a > 0 ? Math.round(a * 100) / 100 : 0;
+  });
+  const [date, setDate] = useState(todayYmd());
+  const [calc, setCalc] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dialogError, setDialogError] = useState<{ title: string; message: string } | null>(null);
-  const [showAllErrors, setShowAllErrors] = useState(false);
-  // Prefill from query params, applied once groups load.
-  const [prefillToUserId, setPrefillToUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) return;
-    setUser(currentUser);
-
-    const params = new URLSearchParams(window.location.search);
-    const requestedGroupId = params.get("groupId");
-    const requestedToUserId = params.get("toUserId");
-    const requestedAmount = parseFloat(params.get("amount") ?? "");
-    if (requestedToUserId) setPrefillToUserId(requestedToUserId);
-    if (!isNaN(requestedAmount) && requestedAmount > 0) {
-      setAmount(Math.round(requestedAmount * 100) / 100);
-    }
-
-    appFetch(`/api/groups?userId=${currentUser.id}`)
+    const me = getSessionUser();
+    if (!me) return;
+    setUser(me);
+    appFetch(`/api/groups?userId=${me.id}`)
       .then((r) => r.json())
       .then((json) => {
-        if (json.success) {
-          setGroups(json.data);
-          const match = json.data.find((g: any) => g.id === requestedGroupId);
-          setSelectedGroupId(match?.id ?? json.data[0]?.id ?? "");
-        } else {
-          setError(json.error || "Failed to load groups");
-        }
+        if (!json.success) return;
+        const open = (json.data as GroupSummary[]).filter((g) => !isClosedGroup(g));
+        setGroups(open);
+        setGroupId((id) => id || open[0]?.id || "");
       })
-      .catch(() => setError("Failed to connect to the server"))
-      .finally(() => setGroupsLoaded(true));
+      .catch(() => setError("Couldn't reach the server"));
   }, []);
 
-  const group = groups.find((g) => g.id === selectedGroupId);
-  const recipients = (group?.members ?? []).filter((m: any) => m.id !== user?.id);
-
-  // Load the group's settle-up plan for the owe/owed reference.
   useEffect(() => {
-    if (!user || !selectedGroupId) return;
-    setPlan([]);
-    appFetch(`/api/groups/${selectedGroupId}?userId=${user.id}`)
+    if (!groupId) return;
+    setPage(null);
+    appFetch(`/api/groups/${groupId}`)
       .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setPlan(json.data.transferPlan ?? []);
-      })
-      .catch(() => {}); // reference only — the form still works without it
-  }, [user, selectedGroupId]);
+      .then((json) => json.success && setPage(json.data))
+      .catch(() => {});
+  }, [groupId]);
 
-  // Keep the recipient valid for the selected group; apply the deep-link
-  // prefill when it matches a member.
+  const owedTo = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of page?.transferPlan ?? []) if (t.from === user?.id) m.set(t.to, t.amount);
+    return m;
+  }, [page, user]);
+
+  const people = (page?.members ?? []).filter((m) => m.id !== user?.id);
+  const to = people.find((p) => p.id === toUserId);
+  const owe = to ? owedTo.get(to.id) ?? 0 : 0;
+
+  // Default the recipient to whoever you owe most, once the group loads.
   useEffect(() => {
-    if (!group) return;
-    const memberIds = new Set(recipients.map((m: any) => m.id));
-    if (prefillToUserId && memberIds.has(prefillToUserId)) {
-      setToUserId(prefillToUserId);
-    } else if (toUserId && !memberIds.has(toUserId)) {
-      setToUserId("");
-    }
+    if (!page || !user) return;
+    if (toUserId && page.members.some((m) => m.id === toUserId)) return;
+    const first = [...owedTo.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (first) {
+      setToUserId(first[0]);
+      if (!amount) setAmount(first[1]);
+    } else setToUserId("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedGroupId, groups, prefillToUserId]);
+  }, [page, user]);
 
-  const handleSave = async () => {
-    setShowAllErrors(true);
-    if (!user || !selectedGroupId || !toUserId || amount <= 0) return;
+  const pick = (id: string) => {
+    setToUserId(id);
+    const o = owedTo.get(id);
+    if (o) setAmount(o);
+  };
 
+  const effect = !to
+    ? ""
+    : owe <= 0
+      ? `You don't owe ${to.name} anything here`
+      : Math.abs(amount - owe) < 0.01
+        ? `Clears what you owe ${to.name}`
+        : amount < owe
+          ? `${usd(owe - amount)} left to pay ${to.name}`
+          : `${usd(amount - owe)} more than you owe ${to.name}`;
+  const effectTone = to && owe > 0 && amount <= owe + 0.005 ? "ds-pos" : "text-[var(--ds-muted)]";
+
+  const save = async () => {
+    if (!user || !groupId || !to || amount <= 0) return;
     setSaving(true);
     setError(null);
     try {
-      const response = await appFetch("/api/transactions", {
+      const json = await appFetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -124,271 +110,104 @@ export default function NewPaymentPage() {
           type: "payment",
           totalAmount: amount,
           paidByUserId: user.id,
-          groupId: selectedGroupId,
+          groupId,
           transactionDate: date,
-          participants: [{ userId: toUserId, shareAmount: amount }],
+          participants: [{ userId: to.id, shareAmount: amount }],
         }),
-      });
-      const json = await response.json();
-      if (json.success) {
-        // If this was the group's only outstanding transfer and it covers the
-        // full amount, the group is now square — worth marking rather than
-        // dropping straight into the activity feed.
-        const clearsGroup =
-          plan.length <= 1 &&
-          youOweRecipient > 0 &&
-          amount >= youOweRecipient - 0.005;
-        if (clearsGroup) {
-          setCelebrating(true);
-          setTimeout(() => {
-            window.location.href = appPath("/activity");
-          }, 2200);
-          return;
-        }
-        window.location.href = appPath("/activity");
-      } else {
-        setDialogError({
-          title: "Payment failed",
-          message: json.error || ERROR_MESSAGES.FAILED_TO_SAVE,
-        });
-      }
-    } catch (err) {
-      setDialogError({ title: "Payment failed", message: mapErrorMessage(err) });
+      }).then((r) => r.json());
+      if (!json.success) throw new Error(json.error || "Couldn't record the payment");
+      router.push(`/groups/${groupId}?tab=settle`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't record the payment");
     } finally {
       setSaving(false);
     }
   };
 
-  if (!user) {
-    return (
-      <main className="min-h-full flex items-center justify-center p-4">
-        <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
-      </main>
-    );
-  }
-
-  const recipient = recipients.find((m: any) => m.id === toUserId);
-  // Reference from the simplified settle-up plan (matches the settle-up page).
-  const youOweRecipient = recipient
-    ? plan.find((t) => t.fromUser?.id === user?.id && t.toUser?.id === recipient.id)?.amount ?? 0
-    : 0;
-  const recipientOwesYou = recipient
-    ? plan.find((t) => t.fromUser?.id === recipient.id && t.toUser?.id === user?.id)?.amount ?? 0
-    : 0;
-
-  if (celebrating) {
-    return (
-      <SettledOverlay
-        title="All square"
-        detail={`Nobody owes anybody in ${group?.name ?? "this group"}`}
-      />
-    );
-  }
+  if (!user) return null;
 
   return (
-    <main
-      className={`min-h-full px-4 pt-6 max-w-lg mx-auto transition-all duration-700 ease-out content-with-floating-nav ${
-        isMounted ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'
-      }`}
-    >
-      <button
-        onClick={() => router.back()}
-        className="text-sm text-ink-muted hover:text-ink mb-4 block"
-      >
-        ← Back
-      </button>
-
-      {/* Payment hero. Blueberry like everything else — payments are told apart
-          by the arrow visual and the wording, not by running a second palette. */}
-      <div className="rounded-2xl bg-gradient-to-br from-blueberry-600 to-blueberry-700 text-on-accent px-5 py-5 mb-6 shadow-md">
-        <h1 className="text-title2 font-bold flex items-center gap-2.5">
-          <span className="text-on-accent/90 shrink-0">
-            <PaymentDiagram />
-          </span>
-          Record a payment
-        </h1>
-        <p className="text-sm text-on-accent/85 mt-1">
-          Pay someone back — this reduces what you owe them
-        </p>
+    <main className="ds-page min-h-full flex flex-col">
+      <div className="flex items-center justify-between mt-6 mb-5">
+        <h1 className="ds-title">Record Payment</h1>
+        <button type="button" onClick={() => router.back()} className="ds-btn ds-btn-ghost !h-10 !w-[124px] !text-[13px]">Cancel</button>
       </div>
 
-      {groupsLoaded && groups.length === 0 ? (
-        <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-8 text-center">
-          <p className="text-sm text-ink-muted mb-2">
-            Payments happen within a group — you&apos;re not in any yet.
-          </p>
-          <button
-            onClick={() => (window.location.href = appPath("/groups"))}
-            className="text-sm font-medium text-[var(--primary)]"
-          >
-            Create a group first →
-          </button>
+      <AmountCard amount={amount} hint="Tap to change the amount" onTap={() => setCalc(true)} />
+
+      <div className="mt-6">
+        <FieldLabel>Pay to</FieldLabel>
+        {people.length === 0 ? (
+          <p className="text-[13px] text-[var(--ds-muted)] px-1">{page ? "No one else is in this group yet." : "Loading…"}</p>
+        ) : (
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+            {people.map((p) => {
+              const on = p.id === toUserId;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => pick(p.id)}
+                  aria-pressed={on}
+                  className="shrink-0 min-w-[104px] h-[52px] rounded-[16px] flex items-center gap-2.5 pl-2 pr-4"
+                  style={
+                    on
+                      ? { background: "#BAC8E0", border: "1.5px solid #1f1f1f", color: "#1f1f1f" }
+                      : { background: "var(--ds-field)", border: "1px solid var(--ds-field-stroke)" }
+                  }
+                >
+                  <PersonAvatar name={p.name} size={32} tone={on ? "#fff" : undefined} />
+                  <span className="text-[13px] font-bold">{p.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 mt-5 relative z-10">
+        <div>
+          <FieldLabel>Group</FieldLabel>
+          <GroupSelect groups={groups} value={groupId} onChange={(id) => { setGroupId(id); setToUserId(""); setAmount(0); }} />
         </div>
-      ) : (
-        <div className="space-y-6">
-          {/* ── You → recipient visual ─────────────────────────────── */}
-          <div className="flex items-center justify-center gap-5 py-2">
-            <div className="flex flex-col items-center gap-1.5">
-              <UserAvatar name={user.name} size="lg" />
-              <span className="text-xs font-medium text-ink-muted">You</span>
-            </div>
-            <span className="text-2xl text-blueberry-600 font-bold">→</span>
-            <div className="flex flex-col items-center gap-1.5">
-              {recipient ? (
-                <>
-                  <UserAvatar name={recipient.name} size="lg" />
-                  <span className="text-xs font-medium text-ink-muted">{recipient.name}</span>
-                </>
-              ) : (
-                <>
-                  <div className="w-12 h-12 rounded-full border-2 border-dashed border-hairline flex items-center justify-center text-ink-muted text-xl">
-                    ?
-                  </div>
-                  <span className="text-xs text-ink-muted">Pick below</span>
-                </>
-              )}
-            </div>
-          </div>
+        <div>
+          <FieldLabel>Date</FieldLabel>
+          <DateField value={date} onChange={setDate} />
+        </div>
+      </div>
 
-          {/* ── Owe/owed reference from the group's settle-up plan ─── */}
-          {recipient && (
-            youOweRecipient > 0.005 ? (
-              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-negative-tint border border-negative-soft rounded-xl">
-                <p className="text-sm text-negative">
-                  You owe <span className="font-semibold">{recipient.name}</span>{" "}
-                  <span className="font-semibold">${youOweRecipient.toFixed(2)}</span>
-                  {group && <span className="text-negative"> per {group.name}&apos;s settle-up plan</span>}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setAmount(Math.round(youOweRecipient * 100) / 100)}
-                  className="px-3 py-1.5 text-xs font-semibold text-on-accent bg-negative rounded-lg hover:bg-negative transition-colors shrink-0"
-                >
-                  Pay ${youOweRecipient.toFixed(2)}
-                </button>
-              </div>
-            ) : recipientOwesYou > 0.005 ? (
-              <div className="px-4 py-3 bg-positive-tint border border-positive-soft rounded-xl">
-                <p className="text-sm text-positive">
-                  <span className="font-semibold">{recipient.name}</span> pays{" "}
-                  <span className="font-semibold">you ${recipientOwesYou.toFixed(2)}</span>
-                  {group && <span className="text-positive"> in {group.name}&apos;s settle-up plan</span>} —
-                  you don&apos;t owe them anything
-                </p>
-              </div>
-            ) : (
-              <div className="px-4 py-3 bg-canvas border border-[var(--border)] rounded-xl">
-                <p className="text-sm text-ink-muted">
-                  Nothing to pay <span className="font-medium text-ink">{recipient.name}</span>
-                  {group && <> in {group.name}&apos;s settle-up plan</>}
-                </p>
-              </div>
-            )
-          )}
-
-          {/* ── Amount — big and centered ──────────────────────────── */}
-          <div className="bg-blueberry-100 border border-hairline rounded-2xl px-4 py-5">
-            <p className="text-caption font-semibold text-blueberry-600 uppercase tracking-wider text-center mb-2">
-              Amount
-            </p>
-            <div className="flex items-center justify-center gap-1">
-              <span className="text-2xl font-semibold text-blueberry-600">$</span>
-              <input
-                type="number"
-                value={amount || ""}
-                onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                className="w-40 text-4xl font-bold text-ink text-center bg-transparent focus:outline-none placeholder:text-ink-muted"
-              />
-            </div>
-            {showAllErrors && amount <= 0 && (
-              <p className="text-xs text-[var(--danger)] text-center mt-2">
-                Enter an amount greater than $0
-              </p>
-            )}
-          </div>
-
-          {/* ── Recipient ──────────────────────────────────────────── */}
-          <div>
-            <label className="text-xs font-medium text-ink-muted mb-2 block">Pay to</label>
-            <div className="flex flex-wrap gap-2">
-              {recipients.map((m: any) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setToUserId(m.id)}
-                  className={`flex items-center gap-2 px-3 py-2 text-sm rounded-xl border transition-colors ${
-                    toUserId === m.id
-                      ? "border-blueberry-600 bg-blueberry-100 text-blueberry-600 font-semibold"
-                      : "border-[var(--border)] bg-surface-raised text-ink hover:bg-canvas"
-                  }`}
-                >
-                  <UserAvatar name={m.name} size="sm" />
-                  {m.name}
-                </button>
-              ))}
-              {recipients.length === 0 && (
-                <p className="text-sm text-ink-muted">No other members in this group</p>
-              )}
-            </div>
-            {showAllErrors && !toUserId && (
-              <p className="text-xs text-[var(--danger)] mt-1.5">Pick who you&apos;re paying</p>
-            )}
-          </div>
-
-          {/* ── Group + date (compact row) ─────────────────────────── */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium text-ink-muted mb-1 block">Group</label>
-              <select
-                value={selectedGroupId}
-                onChange={(e) => setSelectedGroupId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-surface-raised focus:outline-none focus:ring-2 focus:ring-blueberry-500"
-              >
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-medium text-ink-muted mb-1 block">Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-surface-raised focus:outline-none focus:ring-2 focus:ring-blueberry-500"
-              />
-            </div>
-          </div>
-
-          {/* ── Error ──────────────────────────────────────────────── */}
-          {error && <p className="text-sm text-[var(--danger)]">{error}</p>}
-
-          {/* ── Save ───────────────────────────────────────────────── */}
-          <button
-            onClick={handleSave}
-            disabled={saving || !toUserId || amount <= 0}
-            className="w-full px-4 py-3.5 text-sm font-semibold text-on-accent bg-blueberry-600 rounded-xl hover:bg-blueberry-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
-          >
-            {saving
-              ? "Saving..."
-              : recipient
-                ? `💸 Pay ${recipient.name} $${amount > 0 ? amount.toFixed(2) : "0.00"}`
-                : "💸 Record payment"}
-          </button>
+      {to && (
+        <div className="ds-card !rounded-[20px] flex items-center gap-4 px-4 py-4 mt-6">
+          <span className="flex items-center gap-1 shrink-0">
+            <PersonAvatar name="You" size={40} />
+            <span className="text-[var(--ds-muted)]">→</span>
+            <PersonAvatar name={to.name} size={40} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[14px] font-bold">You pay {to.name} {usd(amount)}</span>
+            <span className={`block text-[11.5px] ${effectTone}`}>{effect}</span>
+          </span>
         </div>
       )}
 
-      {saving && <LoadingOverlay message="Recording payment…" />}
+      {error && <p className="text-[13px] ds-neg text-center mt-5" role="alert">{error}</p>}
 
-      <ErrorDialog
-        open={!!dialogError}
-        title={dialogError?.title || "Error"}
-        message={dialogError?.message || ""}
-        onDismiss={() => setDialogError(null)}
-      />
+      <div className="mt-auto pt-10">
+        <button type="button" onClick={save} disabled={saving || !to || amount <= 0} className="ds-btn ds-btn-primary w-full">
+          {saving ? "Recording…" : "Record payment"}
+        </button>
+      </div>
+
+      <Calculator open={calc} value={amount} onClose={() => setCalc(false)} onDone={(v) => { setAmount(v); setCalc(false); }} />
     </main>
+  );
+}
+
+/** useSearchParams needs a Suspense boundary on a statically rendered page. */
+export default function RecordPaymentPage() {
+  return (
+    <Suspense fallback={null}>
+      <RecordPayment />
+    </Suspense>
   );
 }

@@ -9,7 +9,9 @@ export type ActivityType =
   | "settlement"
   | "group_created"
   | "member_added"
-  | "member_joined"; // joined on their own via an invite link
+  | "member_joined" // joined on their own via an invite link
+  | "transaction_edited"
+  | "transaction_deleted";
 
 export interface ActivityWithDetails {
   id: string;

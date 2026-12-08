@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import ExpenseComposer from "@/components/ExpenseComposer";
 
 /**
@@ -7,5 +8,10 @@ import ExpenseComposer from "@/components/ExpenseComposer";
  * Payments aren't created here; settle-up is the only door into that flow.
  */
 export default function NewTransactionPage() {
-  return <ExpenseComposer />;
+  // The composer reads ?groupId= (useSearchParams), which needs a boundary.
+  return (
+    <Suspense fallback={null}>
+      <ExpenseComposer />
+    </Suspense>
+  );
 }

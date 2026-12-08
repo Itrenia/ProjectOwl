@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { addGroupMembers, areGroupMembers, getGroupMemberIds } from "@/lib/actions/groups";
+import { addGroupMembers, areGroupMembers, getGroupMemberIds, removeGroupMember } from "@/lib/actions/groups";
+import { getDb, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { getUserByEmail } from "@/lib/actions/users";
 import { getCurrentUser } from "@/lib/auth";
 import { unauthorized, forbidden } from "@/lib/auth/guard";
@@ -60,6 +62,47 @@ export async function POST(
     return NextResponse.json({ success: true, data: members });
   } catch (err) {
     console.error("POST /api/groups/[id]/members error:", err);
+    return NextResponse.json<ApiErrorResponse>(
+      apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/groups/[id]/members?userId=…
+ * Remove a member. Creator only, and only when that member is square in the
+ * group (see removeGroupMember for why).
+ */
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const me = await getCurrentUser();
+    if (!me) return unauthorized();
+    const { id } = await params;
+    const userId = new URL(request.url).searchParams.get("userId");
+    if (!userId) {
+      return NextResponse.json<ApiErrorResponse>(apiError("userId is required", CODES.MISSING_FIELDS), { status: 400 });
+    }
+
+    const group = (await getDb().select().from(schema.groups).where(eq(schema.groups.id, id)))[0];
+    if (!group || group.createdByUserId !== me.id) return forbidden();
+
+    const result = await removeGroupMember(id, userId);
+    if (result === "has_balance") {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError("They still owe or are owed money here. Settle up first.", CODES.OPEN_BALANCES),
+        { status: 409 }
+      );
+    }
+    if (result !== "removed") {
+      return NextResponse.json<ApiErrorResponse>(apiError("That person can't be removed.", CODES.NOT_GROUP_MEMBER), { status: 400 });
+    }
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error("DELETE /api/groups/[id]/members error:", err);
     return NextResponse.json<ApiErrorResponse>(
       apiError(mapErrorMessage(err), CODES.INTERNAL_ERROR),
       { status: 500 }

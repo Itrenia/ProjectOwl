@@ -1,0 +1,243 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { CheckIcon } from "../ui/icons";
+import { PersonAvatar, Sheet, usd } from "../ui/kit";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export type Member = { id: string; name: string };
+
+export type ShareResult = {
+  /** "simple" = the first tab (one payer / even split), "custom" = the second. */
+  mode: "simple" | "custom";
+  selected: string[];
+  /** Dollar amount per selected person; sums to the total. */
+  values: Record<string, number>;
+};
+
+/** Even split with the rounding remainder on the last person (the API's rule). */
+export function evenShares(ids: string[], total: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (ids.length === 0) return out;
+  const each = round2(total / ids.length);
+  ids.forEach((id) => (out[id] = each));
+  const diff = round2(total - each * ids.length);
+  if (Math.abs(diff) > 0.001) out[ids[ids.length - 1]] = round2(out[ids[ids.length - 1]] + diff);
+  return out;
+}
+
+/**
+ * Paid by / Split with drawer. Both distribute a total across people, so one
+ * component serves both:
+ *  - kind "payer": Single Person (pick one, they cover it) | Multiple People
+ *  - kind "split": Even Split (tick people) | Custom Split
+ * The custom tab takes Amount or %; the bar underneath shows what's accounted
+ * for, and Done unlocks only when it all is.
+ */
+export default function ShareSheet({
+  open,
+  kind,
+  members,
+  meId,
+  total,
+  groupName,
+  initial,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  kind: "payer" | "split";
+  members: Member[];
+  meId: string;
+  total: number;
+  groupName: string;
+  initial: ShareResult;
+  onClose: () => void;
+  onDone: (r: ShareResult) => void;
+}) {
+  const [mode, setMode] = useState<"simple" | "custom">(initial.mode);
+  const [selected, setSelected] = useState<string[]>(initial.selected);
+  const [unit, setUnit] = useState<"amount" | "percent">("amount");
+  const [raw, setRaw] = useState<Record<string, string>>({});
+
+  // Reload the draft each time the sheet opens; closing with X discards it.
+  useEffect(() => {
+    if (!open) return;
+    setMode(initial.mode);
+    setSelected(initial.selected);
+    setUnit("amount");
+    setRaw(Object.fromEntries(Object.entries(initial.values).map(([k, v]) => [k, v ? v.toFixed(2) : ""])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const people = useMemo(
+    () => [...members].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0)),
+    [members, meId]
+  );
+  const nameOf = (m: Member) => (m.id === meId ? "You" : m.name);
+
+  // Resolved dollars per selected person under the current mode.
+  const values = useMemo<Record<string, number>>(() => {
+    if (mode === "simple") {
+      if (kind === "payer") return selected[0] ? { [selected[0]]: total } : {};
+      return evenShares(selected, total);
+    }
+    const out: Record<string, number> = {};
+    for (const id of selected) {
+      const n = parseFloat(raw[id] ?? "");
+      const v = Number.isFinite(n) ? n : 0;
+      out[id] = round2(unit === "percent" ? (total * v) / 100 : v);
+    }
+    // Percentages that add to 100 must land exactly on the total.
+    if (unit === "percent" && selected.length) {
+      const pct = selected.reduce((s, id) => s + (parseFloat(raw[id] ?? "") || 0), 0);
+      if (Math.abs(pct - 100) < 0.001) {
+        const last = selected[selected.length - 1];
+        out[last] = round2(out[last] + total - Object.values(out).reduce((a, b) => a + b, 0));
+      }
+    }
+    return out;
+  }, [mode, kind, selected, total, raw, unit]);
+
+  const accounted = round2(Object.values(values).reduce((a, b) => a + b, 0));
+  const left = round2(total - accounted);
+  const balanced = selected.length > 0 && Math.abs(left) < 0.01;
+
+  const toggle = (id: string) => {
+    if (mode === "simple" && kind === "payer") return setSelected([id]);
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
+
+  const switchMode = (next: "simple" | "custom") => {
+    if (next === mode) return;
+    if (next === "custom") {
+      // Start the custom tab from what the simple tab showed, so nothing jumps.
+      setUnit("amount");
+      setRaw(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.toFixed(2)])));
+    } else if (kind === "payer") {
+      setSelected((s) => (s.length ? [s.reduce((a, b) => ((values[a] ?? 0) >= (values[b] ?? 0) ? a : b))] : [meId]));
+    }
+    setMode(next);
+  };
+
+  const switchUnit = (next: "amount" | "percent") => {
+    if (next === unit) return;
+    setRaw(
+      Object.fromEntries(
+        selected.map((id) => {
+          const v = values[id] ?? 0;
+          return [id, next === "percent" ? (total ? round2((v / total) * 100).toString() : "") : v.toFixed(2)];
+        })
+      )
+    );
+    setUnit(next);
+  };
+
+  const tabs = kind === "payer" ? ["Single Person", "Multiple People"] : ["Even Split", "Custom Split"];
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={kind === "payer" ? "Paid by" : "Split with"}
+      footer={
+        <button type="button" disabled={!balanced} onClick={() => onDone({ mode, selected, values })} className="ds-btn ds-btn-primary w-full">
+          Done
+        </button>
+      }
+    >
+      <div className="ds-segment mb-4">
+        {tabs.map((t, i) => {
+          const m = i === 0 ? "simple" : "custom";
+          return (
+            <button key={t} type="button" aria-pressed={mode === m} onClick={() => switchMode(m)}>
+              {t}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between mb-3 min-h-[36px]">
+        <p className="text-[12px] text-[var(--ds-muted)]">
+          {groupName} · Total {usd(total)}
+        </p>
+        {mode === "custom" && (
+          <div className="ds-segment !p-[3px] !rounded-[12px] w-[140px]">
+            {(["amount", "percent"] as const).map((u) => (
+              <button key={u} type="button" aria-pressed={unit === u} onClick={() => switchUnit(u)} className="!h-[30px] !text-[11.5px] !rounded-[9px]">
+                {u === "amount" ? "Amount" : "%"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ul className="-mx-1.5 space-y-2">
+        {people.map((m) => {
+          const on = selected.includes(m.id);
+          const showBox = !(mode === "simple" && kind === "payer");
+          return (
+            <li
+              key={m.id}
+              className={`flex items-center gap-3 px-3 h-[60px] rounded-[16px] border ${on ? "ds-row-selected border-[rgb(31_31_31/0.06)]" : "bg-white/70 border-[rgb(31_31_31/0.08)]"}`}
+            >
+              {showBox && (
+                <button type="button" onClick={() => toggle(m.id)} aria-pressed={on} aria-label={`Include ${nameOf(m)}`} className="shrink-0">
+                  <Box on={on} />
+                </button>
+              )}
+              <button type="button" onClick={() => toggle(m.id)} className="flex-1 flex items-center gap-3 min-w-0 h-full text-left">
+                <PersonAvatar name={nameOf(m)} size={38} />
+                <span className={`flex-1 truncate text-[14px] ${on ? "font-bold" : ""}`}>{nameOf(m)}</span>
+              </button>
+              {!showBox && on && <Box on />}
+              {mode === "simple" && kind === "split" && on && (
+                <span className="text-[15px] font-bold tabular">{usd(values[m.id] ?? 0)}</span>
+              )}
+              {mode === "custom" && (
+                <label className="w-[96px]">
+                  <span className="sr-only">{nameOf(m)}&apos;s {unit === "amount" ? "amount" : "percent"}</span>
+                  <input
+                    inputMode="decimal"
+                    disabled={!on}
+                    value={on ? raw[m.id] ?? "" : ""}
+                    placeholder={unit === "amount" ? "$0.00" : "0%"}
+                    onChange={(e) => setRaw((r) => ({ ...r, [m.id]: e.target.value.replace(/[^\d.]/g, "") }))}
+                    className="w-full h-10 rounded-[12px] border border-[rgb(31_31_31/0.15)] bg-white px-3 text-right text-[14px] font-bold text-[#1f1f1f] disabled:opacity-40 outline-none focus:border-[#1f1f1f]"
+                  />
+                </label>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="mt-6">
+        <div className="h-[6px] rounded-full bg-[rgb(31_31_31/0.1)] overflow-hidden">
+          <div
+            className="h-full rounded-full"
+            style={{ width: `${total ? Math.min(100, (accounted / total) * 100) : 0}%`, background: left < -0.005 ? "var(--color-negative)" : "var(--color-positive)" }}
+          />
+        </div>
+        <div className="flex justify-between mt-2 text-[12px] font-bold">
+          <span className="ds-pos">{usd(accounted)} accounted for</span>
+          <span className={Math.abs(left) < 0.01 ? "text-[var(--ds-muted)]" : "ds-neg"}>
+            {left < -0.005 ? `${usd(left)} over` : `${usd(left)} unaccounted`}
+          </span>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function Box({ on }: { on: boolean }) {
+  return (
+    <span
+      className="w-6 h-6 rounded-[6px] flex items-center justify-center"
+      style={on ? { background: "#1f1f1f", color: "#f5f4f7" } : { border: "1.5px solid rgb(31 31 31 / 0.3)", background: "#fff" }}
+    >
+      {on && <CheckIcon size={15} strokeWidth={2.6} />}
+    </span>
+  );
+}

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "testmode": "cross-env NEXT_PUBLIC_DEBUG_UI=true NEXT_PUBLIC_MOCK_SCAN=true next dev",
+    "demo": "cross-env OWL_DEMO=1 NEXT_PUBLIC_DEMO=1 NEXT_PUBLIC_AUTH_MODE=mock NEXT_PUBLIC_MOCK_SCAN=true NEXT_PUBLIC_BASE_PATH= next dev -p 3100",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -21,7 +22,8 @@
     "test:cloudflare-routing": "node --test cloudflare/projectowl-proxy/worker.test.mjs && tsx --test scripts/run-cloudflare-routing-tests.ts",
     "test:hub-auth": "tsx --test scripts/run-hub-auth-tests.ts",
     "test:telegram-login": "tsx --test scripts/run-telegram-login-tests.ts",
-    "test:access-mode": "tsx --test scripts/run-access-mode-tests.ts"
+    "test:access-mode": "tsx --test scripts/run-access-mode-tests.ts",
+    "test:group-edit": "tsx --test scripts/run-group-edit-tests.ts"
   },
   "dependencies": {
     "@react-spring/web": "^10.1.2",

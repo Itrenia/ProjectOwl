@@ -16,6 +16,13 @@ let dbInstance: Db | null = null;
 export function getDb(): Db {
   if (dbInstance) return dbInstance;
 
+  // `npm run demo`: the in-memory database instrumentation.ts created.
+  const demo = (globalThis as { __owlDemoDb?: Db }).__owlDemoDb;
+  if (demo) return demo;
+  if (process.env.OWL_DEMO === "1") {
+    throw new Error("Demo database is still starting. Reload in a moment.");
+  }
+
   const url = process.env.DATABASE_URL;
   if (!url) {
     throw new Error(

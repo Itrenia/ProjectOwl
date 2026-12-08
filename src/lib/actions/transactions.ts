@@ -14,6 +14,8 @@ export interface TransactionWithDetails extends Transaction {
   itemAssignments: (typeof schema.itemAssignments.$inferSelect & { userName: string })[];
   userShare: number; // current user's share
   groupName: string | null;
+  /** The group's list position, which picks its tile colour in the UI. */
+  groupDisplayOrder: number | null;
   /** Everyone who contributed. Length > 1 means the bill went across several
    *  cards, and the single-payer "pay them back" shortcut no longer applies —
    *  the debt is owed to each payer in proportion to what they put in. */
@@ -52,6 +54,120 @@ export interface CreateTransactionInput {
   }[][]; // index matches items[] — array of assignments per item
 }
 
+type DbTx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+/**
+ * Payer, item, item-assignment and participant rows for one transaction.
+ * Shared by create and edit: an edit deletes the old rows and writes these
+ * afresh, so both paths store exactly the same shape.
+ */
+async function writeTransactionRows(tx: DbTx, txId: string, input: CreateTransactionInput): Promise<void> {
+  // Insert payer rows. Always written, even for a single payer, so the
+  // balance math has one shape to read rather than branching on whether a
+  // transaction predates multi-payer.
+  // A single payer is recorded as having covered the SHARE SUM, not
+  // totalAmount. The two are normally identical, but the API tolerates a cent
+  // of drift on each independently — and net balance is
+  // sum(paid) - sum(share), so any gap between them is money that never
+  // settles. Deriving from shares keeps the ledger conserving by
+  // construction, and matches what payersOf() does for pre-multi-payer rows.
+  const shareSum = input.participants.reduce((s, p) => s + p.shareAmount, 0);
+  const payers =
+    input.payers && input.payers.length > 0
+      ? input.payers
+      : [{ userId: input.paidByUserId, amountPaid: Math.round(shareSum * 100) / 100 }];
+
+  for (const payer of payers) {
+    await tx.insert(schema.transactionPayers).values({
+      id: `tp-${uuid().slice(0, 12)}`,
+      transactionId: txId,
+      userId: payer.userId,
+      amountPaid: payer.amountPaid,
+    });
+  }
+
+  // Insert items — descriptive line items only, no split data attached
+  const insertedItemIds: string[] = [];
+  for (const item of input.items ?? []) {
+    // Skip items with empty names to prevent NOT NULL constraint failures
+    if (!item.name || item.name.trim() === '') {
+      console.warn('Skipping item with empty name:', item);
+      continue;
+    }
+
+    const itemId = `item-${uuid().slice(0, 8)}`;
+    insertedItemIds.push(itemId);
+    await tx.insert(schema.transactionItems).values({
+      id: itemId,
+      transactionId: txId,
+      name: item.name.trim(), // Trim whitespace from item names
+      quantity: item.quantity,
+      price: item.price,
+    });
+  }
+
+  // Insert item-level assignments (from scan allocation)
+  for (let i = 0; i < (input.itemAssignments?.length ?? 0); i++) {
+    const assignments = input.itemAssignments![i];
+    if (!assignments || assignments.length === 0) continue;
+    const itemId = insertedItemIds[i];
+    if (!itemId) continue;
+    for (const assignment of assignments) {
+      await tx.insert(schema.itemAssignments).values({
+        id: `ia-${uuid().slice(0, 8)}`,
+        itemId,
+        userId: assignment.userId,
+        shareAmount: assignment.shareAmount,
+      });
+    }
+  }
+
+  // Insert participants — the split, once, for the whole transaction
+  for (const participant of input.participants) {
+    await tx.insert(schema.participants).values({
+      id: uuid(),
+      transactionId: txId,
+      userId: participant.userId,
+      shareAmount: participant.shareAmount,
+    });
+  }
+}
+
+/**
+ * Edit an expense in place: same id, so links, the activity feed and the
+ * creation time survive. Child rows are rewritten wholesale rather than
+ * diffed — an edit can change the payer, the people, and the items at once.
+ */
+export async function updateTransaction(id: string, input: CreateTransactionInput, actorId: string): Promise<boolean> {
+  const db = getDb();
+  let found = false;
+  await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(schema.transactions)
+      .set({
+        title: input.title,
+        totalAmount: input.totalAmount,
+        paidByUserId: input.paidByUserId,
+        groupId: input.groupId,
+        transactionDate: input.transactionDate,
+        updatedAt: localTimestamp(),
+      })
+      .where(and(eq(schema.transactions.id, id), eq(schema.transactions.isDeleted, false)))
+      .returning({ id: schema.transactions.id });
+    if (updated.length === 0) return;
+    found = true;
+    await tx.delete(schema.transactionPayers).where(eq(schema.transactionPayers.transactionId, id));
+    // Item assignments cascade from items.
+    await tx.delete(schema.transactionItems).where(eq(schema.transactionItems.transactionId, id));
+    await tx.delete(schema.participants).where(eq(schema.participants.transactionId, id));
+    await writeTransactionRows(tx, id, input);
+  });
+  if (found) {
+    await logActivity({ type: "transaction_edited", userId: actorId, amount: input.totalAmount, groupId: input.groupId, transactionId: id });
+  }
+  return found;
+}
+
 /** Create a full transaction with its (unsplit) line items, item-level assignments, and participant shares. */
 export async function createTransaction(input: CreateTransactionInput): Promise<Transaction> {
   const db = getDb();
@@ -72,75 +188,7 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
       createdAt: localTimestamp(),
     });
 
-    // Insert payer rows. Always written, even for a single payer, so the
-    // balance math has one shape to read rather than branching on whether a
-    // transaction predates multi-payer.
-    // A single payer is recorded as having covered the SHARE SUM, not
-    // totalAmount. The two are normally identical, but the API tolerates a cent
-    // of drift on each independently — and net balance is
-    // sum(paid) - sum(share), so any gap between them is money that never
-    // settles. Deriving from shares keeps the ledger conserving by
-    // construction, and matches what payersOf() does for pre-multi-payer rows.
-    const shareSum = input.participants.reduce((s, p) => s + p.shareAmount, 0);
-    const payers =
-      input.payers && input.payers.length > 0
-        ? input.payers
-        : [{ userId: input.paidByUserId, amountPaid: Math.round(shareSum * 100) / 100 }];
-
-    for (const payer of payers) {
-      await tx.insert(schema.transactionPayers).values({
-        id: `tp-${uuid().slice(0, 12)}`,
-        transactionId: txId,
-        userId: payer.userId,
-        amountPaid: payer.amountPaid,
-      });
-    }
-
-    // Insert items — descriptive line items only, no split data attached
-    const insertedItemIds: string[] = [];
-    for (const item of input.items ?? []) {
-      // Skip items with empty names to prevent NOT NULL constraint failures
-      if (!item.name || item.name.trim() === '') {
-        console.warn('Skipping item with empty name:', item);
-        continue;
-      }
-
-      const itemId = `item-${uuid().slice(0, 8)}`;
-      insertedItemIds.push(itemId);
-      await tx.insert(schema.transactionItems).values({
-        id: itemId,
-        transactionId: txId,
-        name: item.name.trim(), // Trim whitespace from item names
-        quantity: item.quantity,
-        price: item.price,
-      });
-    }
-
-    // Insert item-level assignments (from scan allocation)
-    for (let i = 0; i < (input.itemAssignments?.length ?? 0); i++) {
-      const assignments = input.itemAssignments![i];
-      if (!assignments || assignments.length === 0) continue;
-      const itemId = insertedItemIds[i];
-      if (!itemId) continue;
-      for (const assignment of assignments) {
-        await tx.insert(schema.itemAssignments).values({
-          id: `ia-${uuid().slice(0, 8)}`,
-          itemId,
-          userId: assignment.userId,
-          shareAmount: assignment.shareAmount,
-        });
-      }
-    }
-
-    // Insert participants — the split, once, for the whole transaction
-    for (const participant of input.participants) {
-      await tx.insert(schema.participants).values({
-        id: uuid(),
-        transactionId: txId,
-        userId: participant.userId,
-        shareAmount: participant.shareAmount,
-      });
-    }
+    await writeTransactionRows(tx, txId, input);
   });
 
   await logActivity({
@@ -156,11 +204,11 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
   return (await db.select().from(schema.transactions).where(eq(schema.transactions.id, txId)))[0]!;
 }
 
-/** Look up a group's name (null when the transaction predates groups). */
-async function groupNameFor(groupId: string | null): Promise<string | null> {
-  if (!groupId) return null;
+/** A group's name and list position (nulls when the transaction predates groups). */
+async function groupLabelFor(groupId: string | null): Promise<{ groupName: string | null; groupDisplayOrder: number | null }> {
+  if (!groupId) return { groupName: null, groupDisplayOrder: null };
   const g = (await getDb().select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
-  return g?.name ?? null;
+  return { groupName: g?.name ?? null, groupDisplayOrder: g?.displayOrder ?? null };
 }
 
 /** Get a single transaction with all details. */
@@ -236,7 +284,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
     itemAssignments,
     userShare,
     payers,
-    groupName: await groupNameFor(tx.groupId),
+    ...(await groupLabelFor(tx.groupId)),
   };
 }
 
@@ -330,6 +378,7 @@ export async function getTransactions(params: {
   ]);
   const usersById = new Map(userRows.map((u) => [u.id, u]));
   const groupNamesById = new Map(groupRows.map((g) => [g.id, g.name]));
+  const groupOrderById = new Map(groupRows.map((g) => [g.id, g.displayOrder]));
 
   const groupByTx = <T extends { transactionId: string }>(rows: T[]): Map<string, T[]> => {
     const map = new Map<string, T[]>();
@@ -368,6 +417,7 @@ export async function getTransactions(params: {
       })),
       userShare: participantRows.find((p) => p.userId === userId)?.shareAmount ?? 0,
       groupName: tx.groupId ? groupNamesById.get(tx.groupId) ?? null : null,
+      groupDisplayOrder: tx.groupId ? groupOrderById.get(tx.groupId) ?? null : null,
     };
   });
 }

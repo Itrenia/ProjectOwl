@@ -1,0 +1,285 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { lineAmount, netAdjustment, type AdjustmentKey, type Adjustments } from "@/lib/adjustments";
+import { computeAllocation, unitKey, type AllocItem, type UnitState } from "@/lib/allocation";
+import { tapLight } from "@/lib/haptics";
+import GroupSelect, { type GroupOption } from "../ui/GroupSelect";
+import { ChevronDown, ChevronUp, PencilIcon } from "../ui/icons";
+import { usd } from "../ui/kit";
+import Calculator from "./Calculator";
+import type { Member } from "./ShareSheet";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export interface ItreAIResult {
+  items: AllocItem[];
+  unitState: UnitState;
+  adjustments: Adjustments;
+  /** Item value per person per item (index matches items). */
+  assignmentsByItem: { userId: string; shareAmount: number }[][];
+  /** What each person owes, tax and discount included. Only people with a share. */
+  totals: Record<string, number>;
+  /** Items + tax + others − discount. */
+  total: number;
+}
+
+const ADJ: { key: AdjustmentKey; label: string; sign: 1 | -1 }[] = [
+  { key: "tax", label: "Tax", sign: 1 },
+  { key: "discount", label: "Discounts", sign: -1 },
+  { key: "misc", label: "Others", sign: 1 },
+];
+
+/**
+ * "ItreAI Expense": the scanned items, claimed person by person. Pick who
+ * you're assigning for, then tap what they had. A multi-quantity item splits
+ * into units under its chevron; tapping the item claims every unit, tapping a
+ * unit claims just that one. Prices shown include each item's slice of tax,
+ * discount and others, with the receipt price as "Base". Done unlocks once
+ * every unit has someone on it.
+ */
+export default function ItreAIAssign({
+  groups,
+  groupId,
+  onGroupChange,
+  members,
+  meId,
+  items,
+  initialUnitState = {},
+  initialAdjustments,
+  onCancel,
+  onDone,
+}: {
+  groups: GroupOption[];
+  groupId: string;
+  onGroupChange: (id: string) => void;
+  members: Member[];
+  meId: string;
+  items: AllocItem[];
+  initialUnitState?: UnitState;
+  initialAdjustments: Adjustments;
+  onCancel: () => void;
+  onDone: (r: ItreAIResult) => void;
+}) {
+  const [active, setActive] = useState<string | null>(null);
+  const [units, setUnits] = useState<UnitState>(initialUnitState);
+  const [adjustments, setAdjustments] = useState<Adjustments>(initialAdjustments);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [editing, setEditing] = useState<AdjustmentKey | null>(null);
+
+  const people = useMemo(() => [...members].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0)), [members, meId]);
+  const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
+
+  const subtotal = round2(items.reduce((s, it) => s + it.price, 0));
+  const adjustmentTotal = netAdjustment(adjustments, subtotal);
+  const grand = round2(subtotal + adjustmentTotal);
+  const alloc = useMemo(() => computeAllocation(items, units, adjustmentTotal), [items, units, adjustmentTotal]);
+
+  const toggleUnit = (i: number, u: number) => {
+    if (!active) return;
+    tapLight();
+    setUnits((prev) => {
+      const key = unitKey(i, u);
+      const cur = prev[key] ?? [];
+      return { ...prev, [key]: cur.includes(active) ? cur.filter((x) => x !== active) : [...cur, active] };
+    });
+  };
+
+  const toggleItem = (i: number) => {
+    if (!active) return;
+    tapLight();
+    const cnt = items[i].cnt ?? 1;
+    const all = Array.from({ length: cnt }, (_, u) => (units[unitKey(i, u)] ?? []).includes(active)).every(Boolean);
+    setUnits((prev) => {
+      const next = { ...prev };
+      for (let u = 0; u < cnt; u++) {
+        const cur = next[unitKey(i, u)] ?? [];
+        next[unitKey(i, u)] = all ? cur.filter((x) => x !== active) : cur.includes(active) ? cur : [...cur, active];
+      }
+      return next;
+    });
+  };
+
+  const claimedUnits = (i: number) => Array.from({ length: items[i].cnt ?? 1 }, (_, u) => units[unitKey(i, u)] ?? []).filter((a) => a.length > 0).length;
+
+  /** Chip text for an item: who's on it, with ×n when they hold only some units. */
+  const claimChips = (i: number, only?: number) => {
+    const cnt = items[i].cnt ?? 1;
+    const unitIdx = only === undefined ? Array.from({ length: cnt }, (_, u) => u) : [only];
+    const counts = new Map<string, number>();
+    for (const u of unitIdx) for (const id of units[unitKey(i, u)] ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+    if (counts.size === 0) return ["Unclaimed"];
+    return [...counts].map(([id, n]) => (n === unitIdx.length ? nameOf(id) : `${nameOf(id)} ×${n}`));
+  };
+
+  const done = () => {
+    const totals: Record<string, number> = {};
+    for (const [id, v] of Object.entries(alloc.totals)) if (v > 0.004) totals[id] = v;
+    onDone({ items, unitState: units, adjustments, assignmentsByItem: alloc.assignmentsByItem, totals, total: grand });
+  };
+
+  const editLine = editing ? adjustments[editing] : null;
+
+  return (
+    <div className="ds-canvas fixed inset-0 z-[55] overflow-y-auto">
+      <div className="ds-page" style={{ paddingTop: "calc(var(--top-clearance) + 24px)", paddingBottom: "calc(24px + env(safe-area-inset-bottom, 0px))" }}>
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="ds-title">ItreAI Expense</h1>
+          <button type="button" onClick={onCancel} className="ds-btn ds-btn-ghost !h-9 !text-[13px]">Cancel</button>
+        </div>
+
+        {/* Group + who we're assigning for */}
+        <section className="ds-card p-4 pb-2 mb-3 relative z-10">
+          <div className="flex items-center gap-4 pb-3 border-b border-[var(--ds-field-stroke)]">
+            <div className="flex-1 min-w-0">
+              <GroupSelect groups={groups} value={groupId} onChange={onGroupChange} variant="inline" menuClassName="left-[-8px] top-[calc(100%+8px)] w-[250px]" />
+            </div>
+            <div className="w-px self-stretch bg-[var(--ds-field-stroke)]" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] text-[var(--ds-muted)]">Assigning for</p>
+              <p className={`text-[14px] font-bold truncate ${active ? "" : "text-[var(--ds-faint)]"}`}>{active ? nameOf(active) : "No one yet"}</p>
+            </div>
+          </div>
+          <div className="flex gap-1 overflow-x-auto no-scrollbar pt-2 pb-2 -mx-2 px-1">
+            {people.map((p) => {
+              const on = active === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setActive(on ? null : p.id)}
+                  aria-pressed={on}
+                  className="shrink-0 min-w-[78px] px-2 py-1.5 rounded-[12px] text-center"
+                  style={on ? { background: "#1f1f1f", color: "#f5f4f7" } : undefined}
+                >
+                  <span className="block text-[12px] font-bold truncate">{p.name}</span>
+                  <span className={`block text-[11px] tabular ${on ? "" : "text-[var(--ds-muted)]"}`}>{usd(alloc.totals[p.id] ?? 0)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Items */}
+        <section className="ds-card px-4 py-1 mb-3">
+          {!active && <p className="text-[11.5px] text-[var(--ds-muted)] pt-3 -mb-1">Pick someone above, then tap what they had.</p>}
+          <ul>
+            {items.map((it, i) => {
+              const cnt = it.cnt ?? 1;
+              const claimed = claimedUnits(i);
+              const mine = !!active && Array.from({ length: cnt }, (_, u) => units[unitKey(i, u)] ?? []).some((a) => a.includes(active));
+              const pill =
+                claimed === 0
+                  ? "bg-[rgb(31_31_31/0.08)] text-[var(--ds-muted)]"
+                  : claimed === cnt
+                    ? "bg-[rgb(47_107_79/0.15)] text-[#2F6B4F]"
+                    : "bg-[rgb(208_190_163/0.6)] text-[#1f1f1f]";
+              const isOpen = expanded.has(i);
+              const shown = round2(it.price + (alloc.itemAdjustments[i] ?? 0));
+              return (
+                <li key={i} className="border-b border-[var(--ds-field-stroke)] last:border-b-0">
+                  <div className="relative flex items-start gap-2 py-3">
+                    {mine && <span className="absolute -left-4 top-3 bottom-3 w-[3px] rounded-full bg-[#BAC8E0]" />}
+                    <button type="button" onClick={() => toggleItem(i)} className="flex-1 min-w-0 text-left">
+                      <span className="block text-[14px] font-bold truncate">{it.nm}</span>
+                      <span className="block text-[11px] text-[var(--ds-muted)]">Qty {cnt}</span>
+                      <span className="flex flex-wrap gap-1 mt-1.5">
+                        {claimChips(i).map((c) => (
+                          <span key={c} className="h-5 px-2 rounded-full border border-[rgb(31_31_31/0.25)] bg-white/70 text-[10.5px] flex items-center text-[#1f1f1f]">{c}</span>
+                        ))}
+                      </span>
+                    </button>
+                    <button type="button" onClick={() => toggleItem(i)} className={`mt-1 h-6 px-3 rounded-full text-[11px] font-bold ${pill}`}>
+                      {claimed}/{cnt} claimed
+                    </button>
+                    <div className="w-[78px] text-right shrink-0">
+                      <p className="text-[15px] font-bold tabular">{usd(shown)}</p>
+                      <p className="text-[10.5px] text-[var(--ds-muted)] tabular">Base {usd(it.price)}</p>
+                      {cnt > 1 && (
+                        <button
+                          type="button"
+                          aria-label={isOpen ? "Hide units" : "Show units"}
+                          onClick={() => setExpanded((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; })}
+                          className="mt-1 inline-flex"
+                        >
+                          {isOpen ? <ChevronUp size={18} strokeWidth={2.4} /> : <ChevronDown size={18} strokeWidth={2.4} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {isOpen && (
+                    <ul className="pl-4 pb-1">
+                      {Array.from({ length: cnt }, (_, u) => (
+                        <li key={u} className="border-t border-[var(--ds-field-stroke)]">
+                          <button type="button" onClick={() => toggleUnit(i, u)} className="w-full flex items-start gap-2 py-2.5 text-left">
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-[13px] font-bold">{it.nm} #{u + 1}</span>
+                              <span className="block text-[10.5px] text-[var(--ds-muted)]">Qty 1</span>
+                              <span className="flex flex-wrap gap-1 mt-1">
+                                {claimChips(i, u).map((c) => (
+                                  <span key={c} className="h-5 px-2 rounded-full border border-[rgb(31_31_31/0.25)] bg-white/70 text-[10px] flex items-center text-[#1f1f1f]">{c}</span>
+                                ))}
+                              </span>
+                            </span>
+                            <span className="w-[78px] text-right">
+                              <span className="block text-[13px] font-bold tabular">{usd(shown / cnt)}</span>
+                              <span className="block text-[10px] text-[var(--ds-muted)] tabular">Base {usd(it.price / cnt)}</span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* Totals */}
+        <section className="ds-card p-4 mb-4">
+          <div className="flex justify-between text-[13px] mb-3">
+            <span className="text-[var(--ds-muted)]">Receipt sub-total</span>
+            <span className="font-bold tabular">{usd(subtotal)}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-3 pb-3 border-b border-[var(--ds-field-stroke)]">
+            {ADJ.map(({ key, label, sign }) => {
+              const v = lineAmount(adjustments[key], subtotal);
+              return (
+                <button key={key} type="button" onClick={() => setEditing(key)} className="text-left">
+                  <span className="block text-[11px] font-bold mb-2">{label}</span>
+                  <span className="flex items-center justify-between border-b border-[rgb(31_31_31/0.3)] pb-1.5">
+                    <PencilIcon size={13} />
+                    <span className="text-[13px] font-bold tabular">
+                      {sign < 0 && v > 0 ? "-" : ""}
+                      {usd(v)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex justify-between items-center pt-3">
+            <span className="text-[15px] font-bold">Grand total</span>
+            <span className="text-[22px] font-bold tabular">{usd(grand)}</span>
+          </div>
+        </section>
+
+        <button type="button" onClick={done} disabled={alloc.unassignedUnits > 0} className="ds-btn ds-btn-primary w-full">
+          {alloc.unassignedUnits > 0 ? `Done (${alloc.unassignedUnits} unclaimed)` : "Done"}
+        </button>
+      </div>
+
+      <Calculator
+        open={!!editing}
+        title={ADJ.find((a) => a.key === editing)?.label ?? "Amount"}
+        value={editLine?.mode === "amount" ? editLine.value : editLine ? lineAmount(editLine, subtotal) : 0}
+        onClose={() => setEditing(null)}
+        onDone={(v) => {
+          if (editing) setAdjustments((a) => ({ ...a, [editing]: { mode: "amount", value: v } }));
+          setEditing(null);
+        }}
+      />
+    </div>
+  );
+}
