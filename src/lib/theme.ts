@@ -22,7 +22,7 @@ export const THEME_INIT_SCRIPT =
 
 /** Browser chrome colour per theme (Android toolbar, Safari tab bar). */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: "#243b8f",
+  light: "#ebdbd3",
   dark: "#0a0d14",
 };
 

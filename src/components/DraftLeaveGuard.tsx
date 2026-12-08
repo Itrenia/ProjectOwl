@@ -1,16 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import ConfirmDialog from "@/components/ConfirmDialog";
+import { Popup } from "@/components/ui/kit";
+import { TrashIcon } from "@/components/ui/icons";
 import { cancelLeave, confirmLeave, subscribeDraftGuard } from "@/lib/draft-guard";
 
 /**
- * Hosts the "leave without saving?" prompt.
- *
- * Lives in the app shell rather than inside the wizard: the wizard sits in
- * PageSlider's transformed track, where `position: fixed` is relative to the
- * track instead of the viewport, so a sheet rendered from there would be
- * misplaced. Up here it's a plain fixed overlay.
+ * Hosts the "leave without saving?" prompt. Lives in the app shell so the
+ * popup isn't trapped inside PageSlider's transformed track.
  */
 export default function DraftLeaveGuard() {
   const [blocked, setBlocked] = useState(false);
@@ -18,15 +15,17 @@ export default function DraftLeaveGuard() {
   useEffect(() => subscribeDraftGuard(setBlocked), []);
 
   return (
-    <ConfirmDialog
+    <Popup
       open={blocked}
+      onClose={cancelLeave}
+      icon={<TrashIcon size={24} />}
+      iconTone="negative"
       title="Leave without saving?"
-      message="This expense hasn't been saved. If you go to another page now, the items and split you've entered will be discarded."
-      confirmLabel="Discard and leave"
+      body="This expense hasn't been saved. Leaving now discards the items and split you've entered."
       cancelLabel="Keep editing"
-      variant="danger"
+      confirmLabel="Discard"
+      danger
       onConfirm={confirmLeave}
-      onCancel={cancelLeave}
     />
   );
 }

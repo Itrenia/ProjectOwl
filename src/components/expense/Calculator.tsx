@@ -1,0 +1,118 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { BackspaceIcon } from "../ui/icons";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** "9+52+63" → 124. Empty or trailing "+" terms count as 0. */
+export function evaluateSum(expr: string): number {
+  return round2(
+    expr
+      .split("+")
+      .map((t) => parseFloat(t))
+      .filter((n) => Number.isFinite(n))
+      .reduce((a, b) => a + b, 0)
+  );
+}
+
+function initialExpr(value: number) {
+  if (!value) return "";
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+}
+
+/**
+ * The design's calculator popup: an amount you can build up as a sum
+ * ("9+52+63" for three dishes), C clears the current term, ⌫ deletes a digit,
+ * Clear wipes everything. `unit` "%" shows a percent instead of dollars.
+ */
+export default function Calculator({
+  open,
+  title = "Amount",
+  value,
+  unit = "$",
+  onDone,
+  onClose,
+}: {
+  open: boolean;
+  title?: string;
+  value: number;
+  unit?: "$" | "%";
+  onDone: (v: number) => void;
+  onClose: () => void;
+}) {
+  const [expr, setExpr] = useState("");
+
+  useEffect(() => {
+    if (open) setExpr(initialExpr(value));
+  }, [open, value]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  const press = (k: string) => {
+    setExpr((e) => {
+      const term = e.split("+").pop() ?? "";
+      if (k === "+") return e === "" || e.endsWith("+") ? e : e + "+";
+      if (k === ".") return term.includes(".") ? e : e + (term === "" ? "0." : ".");
+      // At most two decimals per term.
+      if (/\.\d\d$/.test(term)) return e;
+      if (term === "0" && k !== ".") return e.slice(0, -1) + k;
+      return e + k;
+    });
+  };
+  const back = () => setExpr((e) => e.slice(0, -1));
+  const clearTerm = () =>
+    setExpr((e) => {
+      const i = e.lastIndexOf("+");
+      return i === -1 ? "" : e.slice(0, i + 1);
+    });
+
+  const result = evaluateSum(expr);
+  const showSum = expr.includes("+");
+
+  const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "") => (
+    <button type="button" onClick={onClick} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
+      {label}
+    </button>
+  );
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="ds-backdrop" onClick={onClose} />
+      <div className="relative w-[calc(100vw-50px)] max-w-[340px] rounded-[28px] bg-[var(--ds-sheet)] p-5 animate-fade-in">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-[16px] font-bold">{title}</h2>
+          <button type="button" onClick={() => onDone(result)} className="ds-btn ds-btn-dark-sm !h-9 !px-5 !text-[13px]">
+            Done
+          </button>
+        </div>
+        <div className="rounded-[20px] bg-[#EBDBD3] px-5 py-4 mb-4 text-right text-[#1f1f1f] min-h-[108px] flex flex-col justify-center">
+          <p className="text-[34px] font-bold leading-tight break-all tabular">
+            {expr === "" ? <span className="opacity-40">0</span> : expr}
+            {unit === "%" && expr !== "" && "%"}
+          </p>
+          {showSum && <p className="text-[13px] opacity-70 mt-1 tabular">= {result.toFixed(2)}</p>}
+        </div>
+        <div className="grid grid-cols-4 gap-3">
+          {key("7", () => press("7"))}
+          {key("8", () => press("8"))}
+          {key("9", () => press("9"))}
+          {key("C", clearTerm, "bg-[#9E3B32] text-white")}
+          {key("4", () => press("4"))}
+          {key("5", () => press("5"))}
+          {key("6", () => press("6"))}
+          {key(<BackspaceIcon size={22} />, back, "bg-[#D0BEA3] text-[#1f1f1f]")}
+          {key("1", () => press("1"))}
+          {key("2", () => press("2"))}
+          {key("3", () => press("3"))}
+          {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
+          {key("0", () => press("0"))}
+          {key(".", () => press("."))}
+          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]", "col-span-2")}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

@@ -1,0 +1,144 @@
+/**
+ * Group and expense editing actions added with the redesign: rename, remove
+ * member, delete group, edit expense, invite preview. Runs against an
+ * in-memory PGlite with the real migrations, wired in through getDb()'s demo
+ * hook, so nothing touches a local Postgres.
+ *
+ *   npm run test:group-edit
+ */
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { eq, sql } from "drizzle-orm";
+import * as schema from "../src/lib/db/schema";
+import { createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
+import { createTransaction, getTransaction, updateTransaction } from "../src/lib/actions/transactions";
+import { createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
+
+const db = drizzle(new PGlite(), { schema });
+const client = (db as unknown as { $client: PGlite }).$client;
+
+before(async () => {
+  await client.exec(`
+    CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+  `);
+  const dir = path.join(process.cwd(), "drizzle");
+  const journal = JSON.parse(await fs.readFile(path.join(dir, "meta", "_journal.json"), "utf8")) as { entries: { idx: number; tag: string }[] };
+  for (const e of [...journal.entries].sort((a, b) => a.idx - b.idx)) {
+    await client.exec(await fs.readFile(path.join(dir, `${e.tag}.sql`), "utf8"));
+  }
+  (globalThis as { __owlDemoDb?: unknown }).__owlDemoDb = db;
+});
+
+const A = "u-ann";
+const B = "u-ben";
+const C = "u-cat";
+
+beforeEach(async () => {
+  await db.execute(sql`TRUNCATE TABLE activities, item_assignments, participants, transaction_payers, transaction_items, transactions, settlements, group_invites, group_members, groups, friendships, users CASCADE`);
+  for (const [id, name] of [[A, "Ann Lee"], [B, "Ben"], [C, "Cat"]]) {
+    await db.insert(schema.users).values({ id, name, email: `${id}@test.invalid` });
+  }
+});
+
+const today = "2026-12-06";
+const expense = (groupId: string, total: number, paidBy: string, shares: [string, number][]) =>
+  createTransaction({ title: "Dinner", totalAmount: total, paidByUserId: paidBy, groupId, transactionDate: today, participants: shares.map(([userId, shareAmount]) => ({ userId, shareAmount })) });
+const payment = (groupId: string, from: string, to: string, amount: number) =>
+  createTransaction({ title: "Payment", type: "payment", totalAmount: amount, paidByUserId: from, groupId, transactionDate: today, participants: [{ userId: to, shareAmount: amount }] });
+const netOf = async (groupId: string, id: string) => (await getGroupNetBalances(groupId)).find((n) => n.user.id === id)?.net;
+
+test("renameGroup changes the name and reports a missing group", async () => {
+  const g = await createGroup("Trip", A, [B]);
+  assert.equal(await renameGroup(g.id, "Ski trip"), true);
+  assert.equal((await db.select().from(schema.groups).where(eq(schema.groups.id, g.id)))[0].name, "Ski trip");
+  assert.equal(await renameGroup("group-nope", "x"), false);
+});
+
+test("removeGroupMember refuses the creator and anyone with an open balance", async () => {
+  const g = await createGroup("Flat", A, [B, C]);
+  await expense(g.id, 30, A, [[A, 10], [B, 10], [C, 10]]);
+  assert.equal(await removeGroupMember(g.id, A), "is_creator");
+  assert.equal(await removeGroupMember(g.id, B), "has_balance");
+  assert.equal(await removeGroupMember(g.id, "u-stranger"), "not_member");
+});
+
+test("removeGroupMember removes a member once they're square, leaving others' nets intact", async () => {
+  const g = await createGroup("Flat", A, [B, C]);
+  await expense(g.id, 30, A, [[A, 10], [B, 10], [C, 10]]);
+  await payment(g.id, B, A, 10);
+  assert.equal(await removeGroupMember(g.id, B), "removed");
+  assert.equal(await netOf(g.id, B), undefined);
+  assert.equal(await netOf(g.id, A), 10);
+  assert.equal(await netOf(g.id, C), -10);
+});
+
+test("deleteGroup refuses while anyone owes, then deletes the whole ledger once settled", async () => {
+  const g = await createGroup("Dinner club", A, [B]);
+  await expense(g.id, 20, A, [[A, 10], [B, 10]]);
+  assert.equal(await deleteGroup(g.id), "has_balances");
+
+  await payment(g.id, B, A, 10);
+  assert.equal(await deleteGroup(g.id), "deleted");
+  assert.equal((await db.select().from(schema.groups).where(eq(schema.groups.id, g.id))).length, 0);
+  assert.equal((await db.select().from(schema.transactions).where(eq(schema.transactions.groupId, g.id))).length, 0);
+  assert.equal((await db.select().from(schema.activities).where(eq(schema.activities.groupId, g.id))).length, 0);
+  assert.equal(await deleteGroup(g.id), "not_found");
+});
+
+test("updateTransaction rewrites the split, keeps items, and logs an edit", async () => {
+  const g = await createGroup("Flat", A, [B, C]);
+  const tx = await createTransaction({
+    title: "Lunch",
+    totalAmount: 30,
+    paidByUserId: A,
+    groupId: g.id,
+    transactionDate: today,
+    items: [{ name: "Pizza", quantity: 1, price: 30 }],
+    participants: [[A, 10], [B, 10], [C, 10]].map(([userId, shareAmount]) => ({ userId: userId as string, shareAmount: shareAmount as number })),
+  });
+
+  const ok = await updateTransaction(
+    tx.id,
+    {
+      title: "Big lunch",
+      totalAmount: 40,
+      paidByUserId: B,
+      groupId: g.id,
+      transactionDate: today,
+      items: [{ name: "Pizza", quantity: 1, price: 40 }],
+      participants: [{ userId: A, shareAmount: 20 }, { userId: B, shareAmount: 20 }],
+    },
+    A
+  );
+  assert.equal(ok, true);
+
+  const after = await getTransaction(tx.id);
+  assert.equal(after?.title, "Big lunch");
+  assert.equal(after?.totalAmount, 40);
+  assert.deepEqual(after?.participants.map((p) => [p.user.id, p.shareAmount]).sort(), [[A, 20], [B, 20]]);
+  assert.equal(after?.items.length, 1);
+  assert.equal(await netOf(g.id, C), 0);
+  assert.equal(await netOf(g.id, B), 20);
+
+  const edits = await db.select().from(schema.activities).where(eq(schema.activities.type, "transaction_edited"));
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0].transactionId, tx.id);
+  assert.equal(await updateTransaction("tx-nope", { title: "x", totalAmount: 1, paidByUserId: A, groupId: g.id, transactionDate: today, participants: [{ userId: A, shareAmount: 1 }] }, A), false);
+});
+
+test("invite preview lists member names (and nothing else about them)", async () => {
+  const g = await createGroup("Flat", A, [B]);
+  const invite = await createGroupInvite(g.id, A);
+  const preview = await getInvitePreview(invite.token, C);
+  assert.ok(preview);
+  assert.equal(preview.invitedBy, "Ann Lee");
+  assert.equal(preview.memberCount, 2);
+  assert.deepEqual([...preview.memberNames].sort(), ["Ann Lee", "Ben"]);
+  assert.equal(preview.alreadyMember, false);
+  assert.equal(JSON.stringify(preview).includes("@test.invalid"), false);
+});

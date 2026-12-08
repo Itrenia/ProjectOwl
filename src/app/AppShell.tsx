@@ -89,7 +89,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   // Only use PageSlider for main navigation pages
-  const mainPages = ["/", "/groups", "/transactions/new", "/activity"];
+  const mainPages = ["/", "/groups", "/transactions/new", "/activity", "/settings"];
   const isMainPage = mainPages.includes(pathname);
 
   return (

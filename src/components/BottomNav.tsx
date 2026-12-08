@@ -2,161 +2,105 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useSpring, animated } from "@react-spring/web";
-import { HomeIcon, GroupsIcon, AddIcon, ActivityIcon } from "./NavIcons";
+import { HomeIcon, GroupsIcon, PlusIcon, ActivityIcon, SettingsIcon } from "./ui/icons";
 import { tapLight } from "@/lib/haptics";
 import { guardedNavigate } from "@/lib/draft-guard";
 
-const TABS = [
-  { href: "/", label: "Home", Icon: HomeIcon },
-  { href: "/groups", label: "Groups", Icon: GroupsIcon },
-  { href: "/transactions/new", label: "Add", Icon: AddIcon },
-  { href: "/activity", label: "Activity", Icon: ActivityIcon },
+type Tab = { href: string; label: string; Icon: typeof HomeIcon; match: (p: string) => boolean };
+
+const LEFT: Tab[] = [
+  { href: "/", label: "Home", Icon: HomeIcon, match: (p) => p === "/" || p === "/settle-up" || p === "/transactions" },
+  {
+    href: "/groups",
+    label: "Groups",
+    Icon: GroupsIcon,
+    match: (p) => p.startsWith("/groups") || p.startsWith("/join") || p.startsWith("/payments") || /^\/transactions\/(?!new)/.test(p),
+  },
+];
+const RIGHT: Tab[] = [
+  { href: "/activity", label: "Activity", Icon: ActivityIcon, match: (p) => p.startsWith("/activity") },
+  { href: "/settings", label: "Settings", Icon: SettingsIcon, match: (p) => p.startsWith("/settings") },
 ];
 
 /**
- * Floating island navigation.
- *
- * A single blueberry pill slides between tabs on a spring with slight
- * overshoot, rather than four icons independently changing color. It's the
- * only element in the app allowed to overshoot, which is what makes the bar
- * read as a physical object while everything around it stays still.
- *
- * When the user is on a group page (e.g. /groups/<id>), the "Add" button
- * deep-links to /transactions/new?groupId=<id> so the group is pre-selected.
+ * Floating island nav from the design: four tabs and a raised ADD circle in
+ * the middle. The active tab sits on a Penna pill. On a group page ADD carries
+ * the group id, so the new expense starts in that group.
  */
 export default function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
 
-  // If we're on a group detail page, carry the group id into the "Add" link
-  // so the transaction page pre-selects that group.
   const groupMatch = pathname.match(/^\/groups\/([^/]+)/);
-  const activeGroupId = groupMatch ? groupMatch[1] : null;
+  const addHref = groupMatch ? `/transactions/new?groupId=${groupMatch[1]}` : "/transactions/new";
+  const addActive = pathname === "/transactions/new";
 
-  const tabs = activeGroupId
-    ? TABS.map((t) =>
-        t.label === "Add"
-          ? { ...t, href: `/transactions/new?groupId=${activeGroupId}` }
-          : t
-      )
-    : TABS;
-
-  const isTabActive = (href: string) => {
-    // Strip query params for active-state comparison —
-    // the pathname never includes them.
-    const baseHref = href.split("?")[0];
-    return baseHref === "/" ? pathname === "/" : pathname.startsWith(baseHref);
-  };
-
-  const activeIndex = tabs.findIndex((t) => isTabActive(t.href));
-
-  const itemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
-  const [pill, setPill] = useState({ x: 0, width: 0, ready: false });
-
-  // Measure the active tab's box so the pill can sit exactly on it. Layout
-  // effect so the first paint already has the correct geometry rather than
-  // animating in from zero.
-  useLayoutEffect(() => {
-    const el = itemRefs.current[activeIndex];
-    if (!el) return;
-    setPill({ x: el.offsetLeft, width: el.offsetWidth, ready: true });
-  }, [activeIndex, pathname]);
-
-  // Re-measure if the viewport changes width under us.
-  useEffect(() => {
-    const remeasure = () => {
-      const el = itemRefs.current[activeIndex];
-      if (el) setPill({ x: el.offsetLeft, width: el.offsetWidth, ready: true });
-    };
-    window.addEventListener("resize", remeasure);
-    return () => window.removeEventListener("resize", remeasure);
-  }, [activeIndex]);
-
-  const pillStyle = useSpring({
-    x: pill.x,
-    width: pill.width,
-    opacity: pill.ready && activeIndex >= 0 ? 1 : 0,
-    // Overshoot lives here and nowhere else.
-    config: { tension: 340, friction: 26 },
-    immediate: !pill.ready,
-  });
-
-  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+  const go = (e: React.MouseEvent, href: string) => {
     e.preventDefault();
     tapLight();
-    // Routed through the guard so an unsaved expense draft gets a chance to
-    // stop the move — otherwise tapping a tab silently discards it.
     guardedNavigate(() => router.push(href));
+  };
+
+  const tab = (t: Tab) => {
+    const active = t.match(pathname);
+    return (
+      <Link
+        key={t.href}
+        href={t.href}
+        onClick={(e) => go(e, t.href)}
+        aria-current={active ? "page" : undefined}
+        className="flex-1 h-[56px] mx-0.5 rounded-[20px] flex flex-col items-center justify-center gap-1 transition-colors"
+        style={{
+          background: active ? "rgb(186 200 224 / 0.65)" : "transparent",
+          color: "var(--ds-ink)",
+          opacity: active ? 1 : 0.65,
+        }}
+      >
+        <t.Icon size={22} strokeWidth={1.6} />
+        <span className="text-[11px] leading-none" style={{ fontWeight: active ? 700 : 600 }}>
+          {t.label}
+        </span>
+      </Link>
+    );
   };
 
   return (
     <nav
-      className="fixed left-1/2 -translate-x-1/2 z-40"
-      style={{ bottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))" }}
       aria-label="Primary"
+      className="fixed inset-x-0 z-40 flex justify-center pointer-events-none"
+      style={{ bottom: "calc(20px + env(safe-area-inset-bottom, 0px))" }}
     >
       <div
-        className="relative flex items-center p-1.5"
+        className="pointer-events-auto relative flex items-center px-1.5 w-[calc(100vw-40px)] max-w-[350px] h-[72px] rounded-[28px]"
         style={{
-          background: "color-mix(in srgb, var(--color-surface-raised) 78%, transparent)",
-          backdropFilter: "blur(20px) saturate(180%)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          border: "1px solid var(--color-hairline)",
-          borderRadius: "var(--radius-island)",
-          boxShadow:
-            "0 8px 24px color-mix(in srgb, var(--color-blueberry-900) 12%, transparent), 0 1px 2px color-mix(in srgb, var(--color-blueberry-900) 6%, transparent)",
+          background: "color-mix(in srgb, var(--ds-sheet) 92%, transparent)",
+          border: "1px solid var(--ds-card-stroke)",
+          boxShadow: "0 10px 30px rgb(31 31 31 / 0.12)",
+          backdropFilter: "blur(20px)",
+          WebkitBackdropFilter: "blur(20px)",
         }}
       >
-        {/* The sliding pill, behind the tabs. */}
-        {/* left-0 is load-bearing: without it the pill's horizontal origin is
-            the flex CONTENT box (inside p-1.5), while offsetLeft below is
-            measured from the PADDING box — putting every tab 6px out. */}
-        <animated.span
-          aria-hidden
-          className="absolute left-0 top-1.5 bottom-1.5 rounded-[20px] pointer-events-none"
+        {LEFT.map(tab)}
+        <div className="w-[68px] shrink-0 h-full flex flex-col items-center justify-end pb-[9px]">
+          <span className="text-[11px] font-bold leading-none">ADD</span>
+        </div>
+        {RIGHT.map(tab)}
+
+        <Link
+          href={addHref}
+          onClick={(e) => go(e, addHref)}
+          aria-label="Add expense"
+          aria-current={addActive ? "page" : undefined}
+          className="ds-btn absolute left-1/2 -translate-x-1/2 -top-[18px] w-[64px] h-[64px] rounded-full"
           style={{
-            background: "var(--color-blueberry-100)",
-            transform: pillStyle.x.to((x) => `translateX(${x}px)`),
-            width: pillStyle.width,
-            opacity: pillStyle.opacity,
+            background: "var(--ds-primary)",
+            color: "var(--ds-on-primary)",
+            border: "4px solid var(--ds-sheet)",
+            boxShadow: "0 6px 16px rgb(31 31 31 / 0.25)",
           }}
-        />
-
-        {tabs.map((tab, i) => {
-          const isActive = i === activeIndex;
-          const { Icon } = tab;
-
-          return (
-            <Link
-              key={tab.label}
-              href={tab.href}
-              ref={(el) => {
-                itemRefs.current[i] = el;
-              }}
-              onClick={(e) => handleNavClick(e, tab.href)}
-              aria-current={isActive ? "page" : undefined}
-              className="pressable-sm relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[20px] transition-colors"
-              style={{
-                minWidth: 64,
-                minHeight: 52,
-                paddingInline: 12,
-                color: isActive
-                  ? "var(--color-blueberry-600)"
-                  : "var(--color-blueberry-300)",
-              }}
-            >
-              <Icon />
-              <span
-                className="text-caption"
-                style={{ fontWeight: isActive ? 600 : 500 }}
-              >
-                {tab.label}
-              </span>
-            </Link>
-          );
-        })}
+        >
+          <PlusIcon size={30} strokeWidth={2.4} />
+        </Link>
       </div>
     </nav>
   );

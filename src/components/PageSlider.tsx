@@ -8,6 +8,7 @@ import HomePage from "@/app/page";
 import GroupsPage from "@/app/groups/page";
 import NewTransactionPage from "@/app/transactions/new/page";
 import ActivityPage from "@/app/activity/page";
+import SettingsPage from "@/app/settings/page";
 
 /** Movement before we decide whether this is a page swipe or a scroll. */
 const AXIS_SLOP = 8;
@@ -45,7 +46,7 @@ export default function PageSlider() {
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const pageWidth = useRef(0);
 
-  const pages = ["/", "/groups", "/transactions/new", "/activity"];
+  const pages = ["/", "/groups", "/transactions/new", "/activity", "/settings"];
 
   const getPageComponent = (path: string) => {
     switch (path) {
@@ -53,6 +54,7 @@ export default function PageSlider() {
       case "/groups": return <GroupsPage />;
       case "/transactions/new": return <NewTransactionPage />;
       case "/activity": return <ActivityPage />;
+      case "/settings": return <SettingsPage />;
       default: return null;
     }
   };

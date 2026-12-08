@@ -16,35 +16,35 @@
      now comes from the gap between the two rather than from a heavier shadow.
      Cream Sode is also more visible this way: the background is the largest
      area on screen. */
-  --color-canvas: #fff0c9;
-  --color-surface: #fffaeb;
+  --color-canvas: #ebdbd3;
+  --color-surface: #f5f4f7;
   --color-surface-raised: #ffffff;
 
   /* Blueberry ramp. 8.85:1 against Cream Sode at 600, which is why
      this carries both text and fills and needs no second accent. */
-  --color-blueberry-900: #16255c;
-  --color-blueberry-700: #1d2f72;
-  --color-blueberry-600: #243b8f;
-  --color-blueberry-500: #3550b5;
-  --color-blueberry-300: #8e9bd2;
-  --color-blueberry-100: #dde2f2;
+  --color-blueberry-900: #1f1f1f;
+  --color-blueberry-700: #000000;
+  --color-blueberry-600: #1f1f1f;
+  --color-blueberry-500: #3a3a3a;
+  --color-blueberry-300: #8a8a8a;
+  --color-blueberry-100: #dfe5f0;
 
   /* Neutrals, warm-shifted to sit IN the cream rather than on it.
      Hairline is cream's own shadow, not a gray. */
-  --color-ink: #1a1a22; /* 15.3:1 on Cream Sode */
+  --color-ink: #1f1f1f;
   /* Text and icons on an accent fill (Blueberry, positive, negative).
      White here; near-black in Night, where the accent is lime. */
   --color-on-accent: #ffffff;
-  --color-ink-muted: #6b6656; /*  5.1:1 on Cream Sode */
+  --color-ink-muted: #6b6866;
   /* Lifted a shade now that it separates a near-white card from a Cream Sode
      ground rather than two creams — the old #e0cfa4 read as a hard outline
      against white. */
-  --color-hairline: #e6d5ad;
+  --color-hairline: #d9cfca;
 
   /* Semantics, desaturated — the old #3aa542/#c5423a were too bright
      against cream. */
-  --color-positive: #1f6b4a;
-  --color-negative: #a32e2e;
+  --color-positive: #2f6b4f;
+  --color-negative: #9e3b32;
   --color-warning: #8a5a10;
 
   /* Tints for banners and inline status blocks. Warm-biased so an error
@@ -60,21 +60,21 @@
      (bg-blue-500, bg-fuchsia-500, bg-lime-500…) which fought the
      cream badly. Equal in weight, all legible on canvas and cream,
      and load-bearing now that the split bar colors by person. */
-  --color-avatar-1: #3550b5;
-  --color-avatar-2: #1f6b4a;
-  --color-avatar-3: #8a5a2b;
-  --color-avatar-4: #a32e2e;
-  --color-avatar-5: #5b4b8a;
-  --color-avatar-6: #2b6b7a;
-  --color-avatar-7: #7a5c1f;
-  --color-avatar-8: #6b3a5c;
+  --color-avatar-1: #d0bea3;
+  --color-avatar-2: #bac8e0;
+  --color-avatar-3: #8f917c;
+  --color-avatar-4: #ebdbd3;
+  --color-avatar-5: #b9bba4;
+  --color-avatar-6: #a7b4e8;
+  --color-avatar-7: #dd9a66;
+  --color-avatar-8: #c9c0d8;
 
   /* Type. System stack for UI — on iOS -apple-system resolves to
      SF Pro, and that IS the native face; a webfont here is the
      fastest way to feel non-native. The serif is scoped to balance
      amounts only. Mono is the receipt face. */
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: var(--font-instrument-serif), Georgia, serif;
+  --font-ui: var(--font-cairo), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-cairo), system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 
   /* Type scale — mirrors iOS Dynamic Type rather than a generic
@@ -135,8 +135,8 @@
 
   /* The ItreAI button: a secondary action with white text and the sloth on
      it, so in Night it stays a muted navy instead of turning lime. */
-  --ai-from: var(--color-blueberry-600);
-  --ai-to: var(--color-blueberry-700);
+  --ai-from: #bac8e0;
+  --ai-to: #d9d6e3;
 
   /* The owl and sloth keep the same features in both themes: drawn with the
      light palette's ink, paper and shade, never overridden by Night. */
@@ -357,7 +357,7 @@ body {
    .content-with-nav and PageSlider's scroll panes, so the two can't drift
    apart when the island's height changes. */
 :root {
-  --nav-clearance: calc(64px + 1.5rem + 1rem + env(safe-area-inset-bottom, 0px));
+  --nav-clearance: calc(72px + 20px + 28px + env(safe-area-inset-bottom, 0px));
 
   /* Top clearance. There is no app header any more, so this is only the
      status bar plus a little air — but it still has to exist: the PWA runs
@@ -957,3 +957,322 @@ main {
      in again here doubled ~122px onto every detail page (#67). */
   padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
+
+/* ─────────────────────────────────────────────────────────────
+   ItreSplit design layer (Penpot "ItreSplit UI", 2026-12)
+   Warm Hudson ground with three blurred glows, frosted glass cards,
+   ink pill buttons. Values are taken from the Penpot boards: cards
+   #F5F4F7 @72% with a white @80% hairline, fields white @85%, primary
+   buttons 56px ink pills. Night re-points the --ds-* vars below.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  --ds-ink: #1f1f1f;
+  --ds-penna: #bac8e0;
+  --ds-rubble: #d0bea3;
+  --ds-hudson: #ebdbd3;
+  --ds-farm: #8f917c;
+  --ds-glow-gold: #d0bea3;
+  --ds-glow-violet: #bac8e0;
+  --ds-glow-teal: #8f917c;
+  --ds-card: rgb(245 244 247 / 0.72);
+  --ds-card-stroke: rgb(255 255 255 / 0.8);
+  --ds-row: rgb(245 244 247 / 0.9);
+  --ds-field: rgb(255 255 255 / 0.85);
+  --ds-field-stroke: rgb(31 31 31 / 0.14);
+  --ds-sheet: #f5f4f7;
+  --ds-selected: rgb(186 200 224 / 0.45);
+  --ds-muted: rgb(31 31 31 / 0.6);
+  --ds-faint: rgb(31 31 31 / 0.45);
+  --ds-primary: #1f1f1f;
+  --ds-on-primary: #f5f4f7;
+  --ds-disabled: rgb(31 31 31 / 0.3);
+  --ds-shadow: 0 8px 24px rgb(31 31 31 / 0.06);
+}
+:root[data-theme="dark"] {
+  --ds-ink: #f5f8fc;
+  --ds-glow-gold: #3b3226;
+  --ds-glow-violet: #1d2a47;
+  --ds-glow-teal: #22281f;
+  --ds-card: rgb(22 28 43 / 0.78);
+  --ds-card-stroke: rgb(255 255 255 / 0.08);
+  --ds-row: rgb(37 46 66 / 0.9);
+  --ds-field: rgb(28 35 53 / 0.9);
+  --ds-field-stroke: rgb(255 255 255 / 0.14);
+  --ds-sheet: #161c2b;
+  --ds-selected: rgb(186 200 224 / 0.18);
+  --ds-muted: rgb(245 248 252 / 0.65);
+  --ds-faint: rgb(245 248 252 / 0.45);
+  --ds-primary: #f5f4f7;
+  --ds-on-primary: #1f1f1f;
+  --ds-disabled: rgb(245 248 252 / 0.25);
+  --ds-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+
+body {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ds-ink);
+}
+
+/* The three glows: gold top right, Penna mid left, Farm bottom right. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ds-bg);
+}
+/* Full-screen overlays (the ItreAI steps) cover the page, so they carry the
+   same ground and glows themselves. */
+.ds-canvas {
+  background: var(--ds-bg);
+}
+:root {
+  --ds-bg:
+    radial-gradient(circle at 85% 12%, color-mix(in srgb, var(--ds-glow-gold) 90%, transparent) 0, transparent 34%),
+    radial-gradient(circle at -5% 52%, color-mix(in srgb, var(--ds-glow-violet) 95%, transparent) 0, transparent 38%),
+    radial-gradient(circle at 80% 82%, color-mix(in srgb, var(--ds-glow-teal) 70%, transparent) 0, transparent 36%),
+    var(--color-canvas);
+}
+
+.ds-page {
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 16px 20px 24px;
+}
+.ds-title {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+.ds-label {
+  font-size: 13px;
+  font-weight: 700;
+}
+.ds-caption {
+  font-size: 12px;
+  color: var(--ds-muted);
+}
+
+.ds-card {
+  background: var(--ds-card);
+  border: 1px solid var(--ds-card-stroke);
+  border-radius: 20px;
+  box-shadow: var(--ds-shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.ds-row {
+  background: var(--ds-row);
+  border-radius: 14px;
+}
+.ds-row-selected {
+  background: var(--ds-selected);
+}
+.ds-field {
+  background: var(--ds-field);
+  border: 1px solid var(--ds-field-stroke);
+  border-radius: 16px;
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ds-ink);
+  width: 100%;
+  outline: none;
+}
+.ds-field::placeholder {
+  color: var(--ds-faint);
+  font-weight: 400;
+}
+.ds-field:focus-visible,
+.ds-field[data-open="true"] {
+  border-color: var(--ds-ink);
+}
+
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 200ms ease, filter 200ms ease, background-color 160ms ease;
+}
+.ds-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.95);
+}
+.ds-btn-primary {
+  background: var(--ds-primary);
+  color: var(--ds-on-primary);
+  height: 56px;
+  border-radius: 28px;
+  font-size: 16px;
+  padding: 0 24px;
+}
+.ds-btn-primary:disabled {
+  background: var(--ds-disabled);
+  color: rgb(245 244 247 / 0.85);
+}
+.ds-btn-pill {
+  background: var(--ds-sheet);
+  border: 1px solid rgb(31 31 31 / 0.25);
+  color: var(--ds-ink);
+  height: 40px;
+  border-radius: 20px;
+  font-size: 13px;
+  padding: 0 18px;
+}
+:root[data-theme="dark"] .ds-btn-pill {
+  border-color: rgb(255 255 255 / 0.2);
+}
+.ds-btn-dark-sm {
+  background: var(--ds-primary);
+  color: var(--ds-on-primary);
+  height: 36px;
+  border-radius: 18px;
+  font-size: 12px;
+  padding: 0 14px;
+}
+.ds-btn-danger {
+  background: var(--color-negative);
+  color: #f5f4f7;
+  height: 52px;
+  border-radius: 26px;
+  font-size: 15px;
+  padding: 0 20px;
+}
+.ds-btn-danger-sm {
+  background: var(--color-negative);
+  color: #f5f4f7;
+  height: 36px;
+  border-radius: 18px;
+  font-size: 12px;
+  padding: 0 14px;
+}
+.ds-btn-danger-outline {
+  background: rgb(255 255 255 / 0.6);
+  border: 1.5px solid var(--color-negative);
+  color: var(--color-negative);
+  height: 56px;
+  border-radius: 28px;
+  font-size: 16px;
+  padding: 0 20px;
+}
+:root[data-theme="dark"] .ds-btn-danger-outline {
+  background: transparent;
+}
+.ds-btn-ai {
+  background: linear-gradient(135deg, #bac8e0, #e4e2ea);
+  color: #1f1f1f;
+  border: 1px solid rgb(255 255 255 / 0.8);
+  height: 56px;
+  border-radius: 28px;
+  font-size: 16px;
+  padding: 0 20px;
+}
+.ds-btn-ghost {
+  background: var(--ds-card);
+  border: 1px solid var(--ds-card-stroke);
+  color: var(--ds-ink);
+  height: 40px;
+  border-radius: 20px;
+  font-size: 13px;
+  padding: 0 16px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Tab chips on the group page. */
+.ds-tab {
+  height: 44px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--ds-card);
+  border: 1px solid var(--ds-card-stroke);
+  color: var(--ds-ink);
+}
+.ds-tab[aria-selected="true"] {
+  background: var(--ds-penna);
+  border: 1.5px solid rgb(31 31 31 / 0.9);
+  font-weight: 700;
+  color: #1f1f1f;
+}
+
+/* Two-way segmented control used by the payer and split sheets. */
+.ds-segment {
+  display: flex;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgb(31 31 31 / 0.06);
+}
+.ds-segment > button {
+  flex: 1;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--ds-muted);
+}
+.ds-segment > button[aria-pressed="true"] {
+  background: #fff;
+  color: #1f1f1f;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgb(31 31 31 / 0.08);
+}
+:root[data-theme="dark"] .ds-segment {
+  background: rgb(255 255 255 / 0.06);
+}
+:root[data-theme="dark"] .ds-segment > button[aria-pressed="true"] {
+  background: #2b3650;
+  color: #f5f8fc;
+}
+
+/* Overlays */
+.ds-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(31 31 31 / 0.35);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.ds-sheet {
+  background: var(--ds-sheet);
+  border-radius: 28px 28px 0 0;
+}
+.ds-popup {
+  background: var(--ds-sheet);
+  border-radius: 28px;
+  width: min(320px, calc(100vw - 40px));
+}
+.ds-menu {
+  background: var(--ds-sheet);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgb(31 31 31 / 0.16);
+}
+.ds-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: rgb(31 31 31 / 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:root[data-theme="dark"] .ds-icon-btn {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.ds-pos { color: var(--color-positive); }
+.ds-neg { color: var(--color-negative); }
+
+@keyframes ds-dot {
+  0%, 80%, 100% { opacity: 0.3; }
+  40% { opacity: 1; }
+}
+.ds-dot { animation: ds-dot 1.2s infinite ease-in-out; }
+.ds-dot:nth-child(2) { animation-delay: 0.15s; }
+.ds-dot:nth-child(3) { animation-delay: 0.3s; }

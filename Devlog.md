@@ -1,5 +1,51 @@
 # ProjectOwl — Devlog
 
+## 2026-12-06 — ItreSplit UI revamp (Penpot "ItreSplit UI") + in-memory demo
+
+### Done
+- Rebuilt every screen to the Penpot file's ProjectOwl page: Cairo type,
+  `--ds-*` tokens and `.ds-*` classes in `globals.css` (light and Night),
+  glass cards on a glow canvas, and a five-tab island nav with a raised ADD.
+- New shared kit in `src/components/ui/` (icons, avatars with hashed person
+  tones and `displayOrder` group tones, Sheet, Popup, Menu, GroupSelect).
+- Home (balance overview + Down Bad leaderboard), Groups (active list, closed
+  archive, New Group sheet), Group page with Expenses / Balances / Settle-up /
+  Settings tabs (`?tab=`), Settings page (Night mode, sign out).
+- Expense composer rewritten: calculator, date popover, Paid by / Split with
+  sheets (even, custom $ or %), and the ItreAI scan → reading → assign →
+  finish screens. View Expense shows a receipt breakdown drawer; Edit reuses
+  the composer and saves with `PUT /api/transactions?id=`.
+- Record Payment, Settle Up across groups, Transactions (Paid by + Involving
+  filters), Activity (Today / This week / Earlier), Sign In, Join and Invite
+  not found screens. `/friends` redirects to `/groups`, `/groups/[id]/settle-up`
+  to `?tab=settle`.
+- Backend for the new controls: rename group (PATCH), remove member and delete
+  group (creator only, refused with `OPEN_BALANCES` while anyone is unsettled),
+  edit expense, `transaction_edited` / `transaction_deleted` activity types,
+  member names on the invite preview.
+- `npm run demo`: Next on :3100 with an in-memory PGlite seeded by
+  `src/lib/db/demo-seed.ts`, mock auth and mock scan. No Postgres or keys.
+- Removed 32 components the new screens no longer use (old sheets, wizard
+  pieces, mascots, swipe rows, pull-to-refresh).
+- `npm run test:group-edit`: 6 cases for the new actions.
+
+### Architecture decisions
+- Removed per the design review: currency picker, Remind, notes and image on
+  an expense, group colour/avatar picker, "30-day restore", Friends page and
+  drag-to-reorder groups. Group tile colour now comes from `displayOrder`.
+- "Closed" groups are derived (has transactions, every net zero), never
+  stored. Deleting a group is only allowed in that state, so removing its rows
+  can't change anyone's balance elsewhere. Removing a member has the same rule
+  for that member, because group nets only count current members.
+- Editing an expense rewrites its payers, items, assignments and participants
+  inside one DB transaction rather than diffing them. Payments can't be edited.
+- The invite preview now returns member display names (no emails or ids) to
+  anyone holding a valid invite link. They're about to join the group, and the
+  card needs the names, but it is new exposure: a leaked link shows who's in
+  the group.
+- The demo DB hangs off `globalThis.__owlDemoDb`, which `getDb()` checks first,
+  so the same hook lets node:test suites run the real actions on PGlite.
+
 ## 2026-12-06 — Dark mode (Night), shared with Itrenia Hub
 
 ### Done

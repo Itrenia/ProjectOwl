@@ -1,201 +1,174 @@
 "use client";
 
 import { appFetch } from "@/lib/app-path";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { getSessionUser, type SessionUser } from "@/lib/session";
+import type { TransactionWithDetails } from "@/lib/actions/transactions";
+import TxRow, { byMonth } from "@/components/TxRow";
+import MemberPickerSheet, { type Person } from "@/components/MemberPickerSheet";
+import { BackPill, ErrorNote, Menu, PersonAvatar, Spinner } from "@/components/ui/kit";
+import { CheckIcon, ChevronDown, CloseIcon, PlusIcon } from "@/components/ui/icons";
+import { nameList } from "@/lib/groups-view";
 
-import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
-import TransactionCard from "@/components/TransactionCard";
-import SwipeableRow from "@/components/SwipeableRow";
-import UserAvatar from "@/components/UserAvatar";
-import { getSessionUser } from "@/lib/session";
-import { tapHeavy, tapError } from "@/lib/haptics";
+/** Did this person pay into, or take a share of, the transaction? */
+function involves(tx: TransactionWithDetails, id: string) {
+  if (tx.paidByUserId === id) return true;
+  if (tx.payers?.some((p) => p.user?.id === id)) return true;
+  return tx.participants.some((p) => p.user.id === id);
+}
+
+function paidBy(tx: TransactionWithDetails, id: string) {
+  return tx.payers?.length ? tx.payers.some((p) => p.user?.id === id) : tx.paidByUserId === id;
+}
 
 /**
- * Transaction list page with payer/payee filters.
- * Supports deep-linking via ?with=userId for highlight taps.
+ * Every transaction you're part of, across groups. Filter by who paid and by
+ * who's involved (all chips must be in it). Home's leaderboard links here
+ * with `?involving=<id>`.
  */
-export default function TransactionsPage() {
-  const [user, setUser] = useState<any>(null);
-  const [transactions, setTransactions] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
+function TransactionsView() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [txs, setTxs] = useState<TransactionWithDetails[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   const [payer, setPayer] = useState<string>("");
-  const [payees, setPayees] = useState<string[]>([]);
+  const [involving, setInvolving] = useState<string[]>([]);
+  const [payerOpen, setPayerOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) {
-      setLoading(false);
-      return;
-    }
-    setUser(currentUser);
-    setPayees([currentUser.id]);
-
-    // Load all users for filter dropdowns
-    appFetch("/api/users")
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setUsers(json.data);
-        else setError(json.error || "Failed to load users");
+    const me = getSessionUser();
+    setUser(me);
+    if (!me) return setLoading(false);
+    const extra = params.get("involving");
+    setInvolving(extra && extra !== me.id ? [me.id, extra] : [me.id]);
+    Promise.all([
+      appFetch(`/api/transactions?userId=${me.id}&limit=200`).then((r) => r.json()),
+      appFetch("/api/users").then((r) => r.json()),
+    ])
+      .then(([t, u]) => {
+        if (!t.success) throw new Error(t.error);
+        setTxs(t.data);
+        if (u.success) setPeople((u.data as Person[]).map(({ id, name }) => ({ id, name })));
       })
-      .catch(() => setError("Failed to connect to the server"));
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-
-    const params = new URLSearchParams({ userId: user.id });
-    if (payer) params.set("payer", payer);
-    if (payees.length > 0) params.set("payees", payees.join(","));
-
-    appFetch(`/api/transactions?${params}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setTransactions(json.data);
-        else setError(json.error || "Failed to load transactions");
-      })
-      .catch(() => setError("Failed to connect to the server"))
+      .catch(() => setError("Couldn't load transactions"))
       .finally(() => setLoading(false));
-  }, [user, payer, payees]);
+  }, [params]);
 
-  /** Swipe-to-reveal delete. Optimistic: the row leaves immediately and is
-   *  restored if the request fails, so the list never freezes mid-gesture. */
-  const handleDelete = useCallback(async (id: string) => {
-    const previous = transactions;
-    setTransactions((rows) => rows.filter((t) => t.id !== id));
-    tapHeavy();
-    try {
-      const res = await appFetch(`/api/transactions?id=${id}`, { method: "DELETE" });
-      const json = await res.json();
-      if (!json.success) {
-        setTransactions(previous);
-        tapError();
-        setError(json.error || "Failed to delete transaction");
-      }
-    } catch {
-      setTransactions(previous);
-      tapError();
-      setError("Failed to connect to the server");
-    }
-  }, [transactions]);
+  const shown = useMemo(
+    () =>
+      txs
+        .filter((t) => (!payer || paidBy(t, payer)) && involving.every((id) => involves(t, id)))
+        .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate) || b.createdAt.localeCompare(a.createdAt)),
+    [txs, payer, involving]
+  );
 
-  if (!user) {
-    return (
-      <main className="min-h-full flex items-center justify-center p-4">
-        <p className="text-sm text-ink-muted">Please select a user from the home page first.</p>
-      </main>
-    );
-  }
+  if (loading) return <Spinner />;
+  if (!user) return null;
 
-  const togglePayee = (uid: string) => {
-    if (payees.includes(uid)) {
-      if (payees.length > 1) {
-        setPayees(payees.filter((id) => id !== uid));
-      }
-    } else {
-      setPayees([...payees, uid]);
-    }
-  };
+  const nameOf = (id: string) => (id === user.id ? "You" : people.find((p) => p.id === id)?.name ?? "Someone");
+  const everyone: Person[] = [{ id: user.id, name: "You" }, ...people.filter((p) => p.id !== user.id)];
 
   return (
-    <main className="min-h-full px-4 pt-6 max-w-lg mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-xl font-bold text-ink">Transactions</h1>
-        <Link
-          href="/transactions/new"
-          className="text-sm font-semibold text-[var(--primary)] px-3 py-1.5 border border-[var(--primary)] rounded-lg hover:bg-blueberry-100"
-        >
-          + New
-        </Link>
-      </div>
+    <main className="ds-page">
+      <BackPill label="Back to Home" onClick={() => router.push("/")} />
+      <h1 className="ds-title mt-5 mb-4">Transactions</h1>
 
-      {/* Error banner */}
-      {error && (
-        <div className="mb-4 px-4 py-3 bg-negative-tint border border-negative-soft rounded-xl text-sm text-negative">
-          ⚠ {error}
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <section className="ds-card !rounded-[20px] px-4 py-4 mb-5 space-y-4">
+        <div className="relative flex items-center gap-3">
+          <span className="text-[12.5px] font-bold w-[72px]">Paid by</span>
+          <button type="button" onClick={() => setPayerOpen(true)} className="ds-field flex-1 !h-[40px] flex items-center justify-between px-3 text-[13px] font-bold">
+            <span className="flex items-center gap-2">
+              {payer && <PersonAvatar name={nameOf(payer)} size={24} />}
+              {payer ? nameOf(payer) : "Anyone"}
+            </span>
+            <ChevronDown size={16} />
+          </button>
+          <Menu open={payerOpen} onClose={() => setPayerOpen(false)} className="left-[84px] right-0 top-[46px] max-h-[320px] overflow-y-auto">
+            {[{ id: "", name: "Anyone" }, ...everyone].map((p) => (
+              <button
+                key={p.id || "any"}
+                type="button"
+                onClick={() => {
+                  setPayer(p.id);
+                  setPayerOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 h-[44px] rounded-[12px] text-[13.5px] text-left hover:bg-black/5"
+              >
+                {p.id && <PersonAvatar name={p.name} size={26} />}
+                <span className="flex-1 font-bold">{p.name}</span>
+                {payer === p.id && <CheckIcon size={16} />}
+              </button>
+            ))}
+          </Menu>
         </div>
+        <div className="flex items-start gap-3">
+          <span className="text-[12.5px] font-bold w-[72px] pt-2">Involving</span>
+          <div className="flex-1 flex flex-wrap gap-2">
+            {involving.map((id) => (
+              <span key={id} className="h-[34px] rounded-full bg-white border border-[rgb(31_31_31/0.1)] flex items-center gap-1.5 pl-1 pr-2 text-[12.5px] font-bold text-[#1f1f1f]">
+                <PersonAvatar name={nameOf(id)} size={26} />
+                {nameOf(id)}
+                <button type="button" aria-label={`Remove ${nameOf(id)}`} onClick={() => setInvolving((s) => s.filter((x) => x !== id))} className="opacity-60">
+                  <CloseIcon size={13} />
+                </button>
+              </span>
+            ))}
+            <button type="button" aria-label="Add a person" onClick={() => setPicking(true)} className="w-[34px] h-[34px] rounded-full border border-dashed border-[rgb(31_31_31/0.35)] flex items-center justify-center">
+              <PlusIcon size={15} />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {shown.length === 0 ? (
+        <p className="text-center text-[14px] text-[var(--ds-muted)] py-10">No transactions match.</p>
+      ) : (
+        byMonth(shown).map(([month, list]) => (
+          <section key={month} className="mb-5">
+            <h2 className="text-[13px] font-bold text-[var(--ds-muted)] mb-2 px-1">{month}</h2>
+            <ul className="space-y-2">
+              {list.map((tx) => (
+                <li key={tx.id}>
+                  <TxRow tx={tx} meId={user.id} showGroup onClick={() => router.push(`/transactions/${tx.id}`)} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       )}
 
-      {/* Filters */}
-      <div className="space-y-3 mb-4">
-        {/* Payer filter */}
-        <div>
-          <label className="text-xs font-medium text-ink-muted mb-1 block">Paid by</label>
-          <select
-            value={payer}
-            onChange={(e) => setPayer(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-surface-raised focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
-          >
-            <option value="">Anyone</option>
-            <option value={user.id}>You</option>
-            {users.filter((u) => u.id !== user.id).map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-        </div>
+      {involving.length > 0 && shown.length > 0 && (
+        <p className="text-center text-[11.5px] text-[var(--ds-muted)] mt-2">
+          Showing transactions with {nameList(involving.map(nameOf))}
+          {payer ? `, paid by ${nameOf(payer)}` : ""}
+        </p>
+      )}
 
-        {/* Payees filter */}
-        <div>
-          <label className="text-xs font-medium text-ink-muted mb-1 block">Involving</label>
-          <div className="flex flex-wrap gap-1.5">
-            {users.map((u) => {
-              const selected = payees.includes(u.id);
-              return (
-                <button
-                  key={u.id}
-                  onClick={() => togglePayee(u.id)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
-                    selected
-                      ? "bg-[var(--primary)] text-on-accent border-[var(--primary)]"
-                      : "bg-surface-raised text-ink-muted border-[var(--border)] hover:border-hairline"
-                  }`}
-                >
-                  {u.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Transaction list */}
-      <div className="space-y-2">
-        {loading ? (
-          <div className="flex justify-center py-8">
-            <div className="animate-spin w-6 h-6 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
-          </div>
-        ) : transactions.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-sm text-ink-muted mb-2">No transactions found</p>
-            <Link
-              href="/transactions/new"
-              className="text-sm font-medium text-[var(--primary)]"
-            >
-              Create your first transaction
-            </Link>
-          </div>
-        ) : (
-          transactions.map((tx: any) => (
-            <SwipeableRow key={tx.id} onDelete={() => handleDelete(tx.id)}>
-              <TransactionCard
-                id={tx.id}
-                title={tx.title}
-                totalAmount={tx.totalAmount}
-                userShare={tx.userShare}
-                paidByUserName={tx.paidByUser?.name ?? "Unknown"}
-                paidByUserId={tx.paidByUserId}
-                currentUserId={user.id}
-                transactionDate={tx.transactionDate}
-                type={tx.type}
-                recipientName={tx.participants?.[0]?.user?.name}
-                recipientUserId={tx.participants?.[0]?.user?.id}
-              />
-            </SwipeableRow>
-          ))
-        )}
-      </div>
+      <MemberPickerSheet
+        open={picking}
+        onClose={() => setPicking(false)}
+        people={everyone}
+        exclude={involving}
+        onDone={(ids) => {
+          setInvolving((s) => [...s, ...ids.filter((id) => !s.includes(id))]);
+          setPicking(false);
+        }}
+      />
     </main>
+  );
+}
+
+export default function TransactionsPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <TransactionsView />
+    </Suspense>
   );
 }

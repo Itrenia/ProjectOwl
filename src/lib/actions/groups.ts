@@ -383,3 +383,67 @@ export async function reorderGroupsForUser(userId: string, groupIds: string[]): 
     }
   });
 }
+
+/** Rename a group. Returns false when no such group exists. */
+export async function renameGroup(groupId: string, name: string): Promise<boolean> {
+  const updated = await getDb()
+    .update(schema.groups)
+    .set({ name })
+    .where(eq(schema.groups.id, groupId))
+    .returning({ id: schema.groups.id });
+  return updated.length > 0;
+}
+
+export type RemoveMemberResult = "removed" | "not_member" | "has_balance" | "is_creator";
+
+/**
+ * Remove someone from a group — only once they're square in it.
+ *
+ * Group nets are computed over current members only (computeMemberNets), so
+ * dropping someone who still owes or is owed would make the remaining nets
+ * stop summing to zero: that debt would vanish from everyone's view. At zero
+ * their past expenses still net out for everyone else, so history can stay.
+ * The creator can't be removed: they're the group's admin.
+ */
+export async function removeGroupMember(groupId: string, userId: string): Promise<RemoveMemberResult> {
+  const db = getDb();
+  const group = (await db.select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
+  if (!group) return "not_member";
+  if (group.createdByUserId === userId) return "is_creator";
+  const nets = await getGroupNetBalances(groupId);
+  const mine = nets.find((n) => n.user.id === userId);
+  if (!mine) return "not_member";
+  if (Math.abs(mine.net) >= 0.005) return "has_balance";
+  await db
+    .delete(schema.groupMembers)
+    .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, userId)));
+  return "removed";
+}
+
+export type DeleteGroupResult = "deleted" | "not_found" | "has_balances";
+
+/**
+ * Delete a group and its ledger — only when everyone in it is square.
+ *
+ * A settled group contributes exactly zero to every member's overall
+ * balance, so removing its rows changes nobody's numbers anywhere else. An
+ * open group can't be deleted: that would silently wipe real debts.
+ */
+export async function deleteGroup(groupId: string): Promise<DeleteGroupResult> {
+  const db = getDb();
+  const group = (await db.select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
+  if (!group) return "not_found";
+  const nets = await getGroupNetBalances(groupId);
+  if (nets.some((n) => Math.abs(n.net) >= 0.005)) return "has_balances";
+
+  await db.transaction(async (tx) => {
+    // Activities reference transactions without a cascade, so they go first.
+    await tx.delete(schema.activities).where(eq(schema.activities.groupId, groupId));
+    await tx.delete(schema.settlements).where(eq(schema.settlements.groupId, groupId));
+    // Items, payers, participants and assignments cascade from transactions.
+    await tx.delete(schema.transactions).where(eq(schema.transactions.groupId, groupId));
+    // Members and invites cascade from the group.
+    await tx.delete(schema.groups).where(eq(schema.groups.id, groupId));
+  });
+  return "deleted";
+}

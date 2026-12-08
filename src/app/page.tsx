@@ -1,434 +1,146 @@
 "use client";
 
-import { appFetch, appPath } from "@/lib/app-path";
-
-import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
-import AccountButton from "@/components/AccountButton";
-import GroupPickerWheel from "@/components/GroupPickerWheel";
-import PullToRefresh from "@/components/PullToRefresh";
-import PaidStamp from "@/components/PaidStamp";
-import { getSessionUser } from "@/lib/session";
-import { isSettled, isNetZeroButOpen } from "@/lib/settled";
+import { appFetch } from "@/lib/app-path";
+import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { BalanceSummary } from "@/lib/actions/balances";
+import type { GroupSummary } from "@/lib/actions/groups";
+import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
+import { ErrorNote, Spinner, usd } from "@/components/ui/kit";
+import GroupSelect from "@/components/ui/GroupSelect";
 
 /**
- * Home page — "most down bad" ranking for a selected group,
- * plus the overall (all-groups) balance summary.
+ * Home: the balance overview (all groups, or one picked from "Group
+ * Selected"), a way into Settle Up, and the Down Bad Leaderboard — who owes
+ * the most in a chosen group. A leaderboard row opens Transactions filtered
+ * to that person.
  */
 export default function HomePage() {
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [balance, setBalance] = useState<BalanceSummary | null>(null);
-  const [groups, setGroups] = useState<any[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [overviewGroupId, setOverviewGroupId] = useState("");
+  const [boardGroupId, setBoardGroupId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<any>(null);
 
-  const loadData = useCallback((currentUser: { id: string }) => {
+  const load = useCallback(() => {
+    const me = getSessionUser();
+    if (!me) return setLoading(false);
+    setUser(me);
     setError(null);
-
-    // Overall balance across all groups
-    const balancePromise = appFetch(`/api/balances?userId=${currentUser.id}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setBalance(json.data);
-        else setError(json.error || "Failed to load balance");
+    Promise.all([
+      appFetch(`/api/balances?userId=${me.id}`).then((r) => r.json()),
+      appFetch(`/api/groups?userId=${me.id}`).then((r) => r.json()),
+    ])
+      .then(([b, g]) => {
+        if (b.success) setBalance(b.data);
+        else setError(b.error || "Couldn't load your balance");
+        if (g.success) {
+          const active = (g.data as GroupSummary[]).filter((x) => !isClosedGroup(x));
+          setGroups(active);
+          setBoardGroupId((prev) => (active.some((x) => x.id === prev) ? prev : active[0]?.id ?? ""));
+        } else setError((e) => e || g.error || "Couldn't load your groups");
       })
-      .catch(() => setError("Failed to connect to the server"));
-
-    // Groups for the ranking selector. Each group already carries its
-    // memberBalances, so there's no follow-up per-group fetch (that was a
-    // request waterfall: the ranking call couldn't start until this one
-    // resolved — an extra full round trip on every homepage load).
-    const groupsPromise = appFetch(`/api/groups?userId=${currentUser.id}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) {
-          setGroups(json.data);
-          // Only default to the first group on initial load — a refresh
-          // shouldn't yank the picker back to index 0 mid-selection.
-          setSelectedGroupId((prev) => prev || json.data[0]?.id || "");
-        } else {
-          setError((prev) => prev || json.error || "Failed to load groups");
-        }
-      })
-      .catch(() => setError((prev) => prev || "Failed to connect to the server"))
+      .catch(() => setError("Couldn't reach the server"))
       .finally(() => setLoading(false));
-
-    return Promise.all([balancePromise, groupsPromise]);
   }, []);
 
-  useEffect(() => {
-    const currentUser = getSessionUser();
-    if (!currentUser) {
-      setLoading(false);
-      return;
-    }
-    setUser(currentUser);
-    loadData(currentUser);
-  }, [loadData]);
+  useLoadOnEnter("/", load);
 
-  // Member balances come straight from the groups payload — switching groups
-  // in the picker is instant, no fetch.
-  const memberBalances =
-    groups.find((g) => g.id === selectedGroupId)?.memberBalances ?? null;
+  const overviewNet = overviewGroupId
+    ? groups.find((g) => g.id === overviewGroupId)?.yourNet ?? 0
+    : balance?.netBalance ?? 0;
 
-  if (loading) {
-    return (
-      <main className="min-h-full flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-[var(--border)] border-t-[var(--primary)] rounded-full" />
-      </main>
-    );
-  }
+  const board = useMemo(() => {
+    const g = groups.find((x) => x.id === boardGroupId);
+    if (!g) return [];
+    return g.memberBalances.filter((m) => m.net < -0.005).sort((a, b) => a.net - b.net);
+  }, [groups, boardGroupId]);
+  const worst = board.length ? Math.abs(board[0].net) : 1;
 
-  if (!user) {
-    // AppShell renders the login screen before any page mounts signed-out;
-    // reaching here means the cache was cleared mid-session — just blank out.
-    return null;
-  }
+  if (loading) return <Spinner />;
+  if (!user) return null;
+
+  const status = overviewNet > 0.005 ? "UP GOOD" : overviewNet < -0.005 ? "DOWN BAD" : "ALL SQUARE";
+  const tone = overviewNet > 0.005 ? "ds-pos" : overviewNet < -0.005 ? "ds-neg" : "";
 
   return (
-    <PullToRefresh onRefresh={() => loadData(user)}>
-    <main className="min-h-full px-4 pt-2 max-w-lg mx-auto">
-      {/* Greeting. The avatar was decoration; now it's the way into the
-          account, which is the only place Sign out lives since the app
-          header was removed. */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-3xl font-bold text-ink-muted">Hello, {user.name}</h1>
+    <main className="ds-page">
+      <header className="mt-6 mb-4">
+        <h1 className="ds-title">Welcome, {user.name.split(" ")[0]}</h1>
+        <p className="text-[13px] mt-0.5 text-[var(--ds-muted)]">ItreSplit, an ItreApps product</p>
+      </header>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <section className="ds-card px-5 pt-5 pb-4 mb-4">
+        <p className="text-[12px] text-[var(--ds-muted)]">Balance Overview</p>
+        <div className="flex items-center justify-between gap-3 mt-1">
+          <p className={`text-[38px] font-bold leading-tight tabular ${tone}`} data-money>
+            {overviewNet < -0.005 ? "-" : ""}
+            {usd(overviewNet)}
+          </p>
+          <button type="button" onClick={() => router.push("/settle-up")} className="ds-btn ds-btn-pill !bg-white !text-[#1f1f1f] !w-[96px] !h-[34px] !text-[12px]">
+            Settle up
+          </button>
         </div>
-        <AccountButton user={user} />
-      </div>
-
-      {/* Error banner */}
-      {error && (
-        <div className="mb-4 px-4 py-3 bg-negative-tint border border-negative-soft rounded-xl text-sm text-negative">
-          ⚠ {error}
-        </div>
-      )}
-
-      {/* Net balance sentence */}
-      {balance && memberBalances && (
-        <div className="mb-6">
-          {/* Calculate user's rank in the group */}
-          {(() => {
-            const sortedByNet = [...memberBalances].sort((a, b) => b.net - a.net);
-            const userRank = sortedByNet.findIndex(entry => entry.user.id === user.id) + 1;
-
-            return (
-              <>
-                {/* Hero number card with animated background */}
-                <div className="flex items-center justify-between mb-2.5 px-0.5">
-                  <h2 className="text-caption font-bold text-ink-muted uppercase tracking-wider">
-                    Your balance
-                  </h2>
-                </div>
-
-                <div
-                  className="card-lift px-5 py-6 mb-6 relative overflow-hidden"
-                  style={
-                    balance.netBalance < 0
-                      ? { borderColor: "var(--color-negative-soft)" }
-                      : undefined
-                  }
-                >
-                  {/* Ambient state: cash rains when you're up, Gandhi falls
-                      when you're down. Genuinely square gets the PAID
-                      watermark instead of the blank card it used to show. */}
-                  {isSettled(balance) ? (
-                    <PaidStamp />
-                  ) : balance.netBalance > 0 ? (
-                    <div className="absolute inset-0 pointer-events-none">
-                      <div className={`raining-cash rank-${userRank}`}>
-                        {Array.from({ length: Math.min(Math.max(Math.floor(balance.netBalance / 2), 6), 30) }).map((_, i) => (
-                          <span key={i}>💵</span>
-                        ))}
-                      </div>
-                    </div>
-                  ) : balance.netBalance < 0 ? (
-                    <div className="absolute inset-0 pointer-events-none">
-                      <div className="falling-gandhi">
-                        {Array.from({ length: Math.min(Math.max(Math.floor(Math.abs(balance.netBalance) / 2), 6), 30) }).map((_, i) => (
-                          <img key={i} src={appPath("/gandhi.png")} alt="Gandhi" className="gandhi-icon" />
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {/* Eyebrow, figure, ratio bar, then the two sides.
-                      Left-aligned: a column of left edges is easier to scan
-                      than three centred lines of different widths. */}
-                  <p className="text-footnote font-bold text-ink-muted uppercase tracking-widest relative z-10">
-                    {isSettled(balance)
-                      ? "All square"
-                      : balance.netBalance >= 0
-                      ? "You\u2019re up"
-                      : "You\u2019re down"}
-                  </p>
-
-                  {/* Full cents at full size. Demoting them made the figure
-                      prettier but harder to read at a glance, and this is the
-                      number people open the app for. */}
-                  <p
-                    className="tabular font-bold relative z-10 mt-1"
-                    style={{
-                      fontSize: "2.9rem",
-                      lineHeight: 1.05,
-                      letterSpacing: "-1.5px",
-                      color:
-                        balance.netBalance >= 0
-                          ? "var(--color-positive)"
-                          : "var(--color-negative)",
-                    }}
-                  >
-                    {balance.netBalance >= 0 ? "+" : "\u2212"}$
-                    {Math.abs(balance.netBalance).toFixed(2)}
-                  </p>
-
-                  {/* The split as a shape: how much of your position is money
-                      coming to you versus money going out. The net figure
-                      above can't show that \u2014 $0 net looks identical whether
-                      nothing is outstanding or $500 is owed each way. */}
-                  {(balance.totalOwed > 0.005 || balance.totalOwe > 0.005) && (
-                    <div className="flex gap-1.5 mt-4 relative z-10" aria-hidden>
-                      {balance.totalOwed > 0.005 && (
-                        <span
-                          className="h-1.5 rounded-full"
-                          style={{
-                            flexGrow: balance.totalOwed,
-                            // A $2 side against a $500 one would otherwise
-                            // round to nothing and read as "no debt at all".
-                            minWidth: 10,
-                            background: "var(--color-positive)",
-                          }}
-                        />
-                      )}
-                      {balance.totalOwe > 0.005 && (
-                        <span
-                          className="h-1.5 rounded-full"
-                          style={{
-                            flexGrow: balance.totalOwe,
-                            minWidth: 10,
-                            background: "var(--color-negative)",
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Arrows carry the direction, so the labels don't have to
-                      work as hard: in to you, out from you. */}
-                  <div className="flex items-center justify-between gap-3 mt-3 relative z-10">
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <svg
-                        width="15" height="15" viewBox="0 0 24 24" fill="none"
-                        stroke="var(--color-positive)" strokeWidth="2.5"
-                        strokeLinecap="round" strokeLinejoin="round"
-                        className="shrink-0" aria-hidden
-                      >
-                        <path d="M17 7 7 17M7 17h7M7 17v-7" />
-                      </svg>
-                      <span className="text-subhead text-ink-muted truncate">
-                        Owed to you
-                      </span>
-                      <span className="text-subhead font-bold text-ink tabular">
-                        ${balance.totalOwed.toFixed(2)}
-                      </span>
-                    </span>
-
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <svg
-                        width="15" height="15" viewBox="0 0 24 24" fill="none"
-                        stroke={
-                          balance.totalOwe > 0.005
-                            ? "var(--color-negative)"
-                            : "var(--color-ink-muted)"
-                        }
-                        strokeWidth="2.5"
-                        strokeLinecap="round" strokeLinejoin="round"
-                        className="shrink-0" aria-hidden
-                      >
-                        <path d="M7 17 17 7M17 7h-7M17 7v7" />
-                      </svg>
-                      <span className="text-subhead text-ink-muted truncate">
-                        You owe
-                      </span>
-                      <span className="text-subhead font-bold text-ink tabular">
-                        ${balance.totalOwe.toFixed(2)}
-                      </span>
-                    </span>
-                  </div>
-
-                  {/* Net zero with debts open both ways \u2014 the one state where
-                      the headline figure lies. The bar above already shows two
-                      equal halves; this says what to do about it. */}
-                  {isNetZeroButOpen(balance) && (
-                    <p className="text-footnote text-ink-muted mt-3 relative z-10">
-                      Settle up to clear both sides.
-                    </p>
-                  )}
-                </div>
-              </>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* Most down bad ranking */}
-      <div className="mb-6">
-        <div className="flex items-center justify-between mb-2.5 px-0.5">
-          <h2 className="text-caption font-bold text-ink-muted uppercase tracking-wider">
-            Down bad leaderboard
-          </h2>
-        </div>
-
-        {groups.length === 0 ? (
-          <div className="card-lift px-5 py-8 text-center">
-            <p className="text-sm text-ink-muted mb-2">You&apos;re not in any group yet</p>
-            <Link href="/groups" className="text-sm font-medium text-[var(--primary)]">
-              Create your first group →
-            </Link>
+        <div className="h-px bg-[var(--ds-field-stroke)] my-4" />
+        <div className="grid grid-cols-2 gap-4 items-end">
+          <div>
+            <p className="text-[11px] text-[var(--ds-muted)]">My Status</p>
+            <p className={`text-[17px] font-bold mt-2 ${tone}`}>{status}</p>
           </div>
+          <div>
+            <p className="text-[11px] text-[var(--ds-muted)] mb-1">Group Selected</p>
+            <GroupSelect
+              groups={groups}
+              value={overviewGroupId}
+              onChange={setOverviewGroupId}
+              variant="plain"
+              allLabel="All"
+              menuClassName="right-0 top-[calc(100%+6px)] w-[176px]"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="ds-card p-4">
+        <h2 className="text-[15px] font-bold px-0.5 mb-3">Down Bad Leaderboard</h2>
+        {groups.length === 0 ? (
+          <p className="text-[13px] text-[var(--ds-muted)] py-4 text-center">Make a group to start splitting.</p>
         ) : (
           <>
-            {/* Group scroll wheel picker */}
-            <GroupPickerWheel
-              groups={groups}
-              selectedGroupId={selectedGroupId}
-              onGroupChange={(groupId) => setSelectedGroupId(groupId)}
-            />
-
-            <DownBadRanking ranking={memberBalances} currentUserId={user.id} />
+            <GroupSelect groups={groups} value={boardGroupId} onChange={setBoardGroupId} variant="bar" menuClassName="left-0 right-0 top-[calc(100%+6px)]" />
+            <ol className="mt-3 space-y-1">
+              {board.length === 0 && (
+                <li className="text-[13px] text-[var(--ds-muted)] py-4 text-center">Nobody owes anything here.</li>
+              )}
+              {board.map((m, i) => {
+                const you = m.user.id === user.id;
+                return (
+                  <li key={m.user.id}>
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/transactions?involving=${m.user.id}`)}
+                      className={`w-full flex items-center gap-3 h-10 px-2.5 rounded-[12px] text-left ${you ? "ds-row-selected" : ""}`}
+                    >
+                      <span className="w-3 text-[12px] font-bold">{i + 1}</span>
+                      <span className={`w-14 truncate text-[14px] ${you ? "font-bold" : ""}`}>{you ? "You" : m.user.name}</span>
+                      <span className="flex-1 h-[7px] rounded-full bg-[rgb(31_31_31/0.1)] overflow-hidden">
+                        <span className="block h-full rounded-full bg-[var(--color-negative)]" style={{ width: `${Math.max(6, (Math.abs(m.net) / worst) * 100)}%` }} />
+                      </span>
+                      <span className="w-[72px] text-right text-[14px] font-bold ds-neg tabular">{usd(m.net)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
           </>
         )}
-      </div>
+      </section>
     </main>
-    </PullToRefresh>
   );
 }
-
-/** Get color based on amount type (no intensity gradient) */
-function getColorIntensity(isOwed: boolean): { barColor: React.CSSProperties; textColor: React.CSSProperties } {
-  // Same tokens as BalanceCard, so the bars follow the light and Night themes.
-  if (isOwed) {
-    return {
-      barColor: { backgroundColor: 'var(--color-positive)' },
-      textColor: { color: 'var(--color-positive)' },
-    };
-  } else {
-    return {
-      barColor: { backgroundColor: 'var(--color-negative)' },
-      textColor: { color: 'var(--color-negative)' },
-    };
-  }
-}
-
-/** Bidirectional ranking chart showing who owes (left) vs who's owed (right) */
-function DownBadRanking({
-  ranking,
-  currentUserId,
-}: {
-  ranking: any[] | null;
-  currentUserId: string;
-}) {
-  if (ranking === null) {
-    return (
-      <div className="space-y-2 animate-pulse">
-        {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-10 bg-canvas rounded-xl" />
-        ))}
-      </div>
-    );
-  }
-
-  // Sort by net value (most negative first, most positive last)
-  const sortedRanking = [...ranking].sort((a, b) => a.net - b.net);
-
-  // Show top 6 (3 most negative, 3 most positive)
-  const top = sortedRanking.slice(0, 6);
-
-  // Calculate max absolute value for scaling
-  const maxAbs = Math.max(...sortedRanking.map((entry) => Math.abs(entry.net)));
-
-  if (top.length === 0) {
-    return (
-      <div
-        className="border border-hairline rounded-xl px-5 py-6 text-center backdrop-blur-sm"
-        style={{
-          background: 'var(--color-surface)',
-          boxShadow: '0 1px 2px rgba(0,0,0,0.04), 0 2px 4px rgba(0,0,0,0.02)'
-        }}
-      >
-        <p className="text-sm text-ink-muted font-medium">No one is down bad 🎉</p>
-        <p className="text-xs text-ink-muted mt-1">Everyone in this group is settled</p>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="border border-hairline rounded-xl p-5 backdrop-blur-sm"
-      style={{
-        background: 'var(--color-surface)',
-        boxShadow: '0 1px 2px rgba(0,0,0,0.04), 0 2px 4px rgba(0,0,0,0.02)'
-      }}
-    >
-      <div className="space-y-3">
-        {top.map((entry) => {
-          const amount = entry.net;
-          const absAmount = Math.abs(amount);
-          const isOwed = amount > 0;
-          const isYou = entry.user.id === currentUserId;
-
-          // Get colors based on type
-          const { barColor, textColor } = getColorIntensity(isOwed);
-
-          // Calculate bar width and position
-          // Bar grows from center: negative goes left, positive goes right
-          // Cap at 40% to ensure bar never reaches the numbers on either side
-          const maxBarWidth = 40;
-          const barWidth = maxAbs > 0 ? (absAmount / maxAbs) * maxBarWidth : 0;
-
-          return (
-            <div key={entry.user.id} className="relative h-8 flex items-center">
-              {/* Name on left */}
-              <span className={`text-sm font-semibold w-20 truncate z-10 ${isYou ? "text-[var(--primary)]" : "text-ink"}`}>
-                {isYou ? "You" : entry.user.name}
-              </span>
-
-              {/* Background bar container - centered */}
-              <div className="absolute left-20 right-20 h-6 flex items-center">
-                {/* Center reference line (subtle) */}
-                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-canvas -translate-x-1/2" />
-
-                {/* Bar track with inset shadow */}
-                <div className="absolute left-0 right-0 top-1 bottom-1 bg-canvas/50 rounded-sm"
-                     style={{ boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.08)' }} />
-
-                {/* Colored bar - grows from center with soft shadow */}
-                {Math.abs(amount) >= 0.01 && (
-                  <div
-                    className="absolute top-1/2 -translate-y-1/2 h-4 rounded-sm"
-                    style={{
-                      ...barColor,
-                      left: amount > 0 ? '50%' : `${50 - barWidth}%`,
-                      right: amount < 0 ? '50%' : `${50 - barWidth}%`,
-                      opacity: 0.7,
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                    }}
-                  />
-                )}
-              </div>
-
-              {/* Amount on right */}
-              <div className="absolute right-4 text-sm font-bold z-10" style={textColor}>
-                ${Math.abs(amount).toFixed(2)}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
