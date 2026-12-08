@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
   // The demo is for walking the design at phone size; Next's dev badge sits
   // on top of the nav's Home tab.
   devIndicators: process.env.OWL_DEMO === "1" ? false : undefined,
+  // Lets the demo be shared through an ngrok tunnel: the dev server otherwise
+  // refuses dev assets and HMR requested from another hostname.
+  allowedDevOrigins: process.env.OWL_DEMO === "1" ? ["*.ngrok-free.app", "*.ngrok-free.dev", "*.ngrok.app", "*.ngrok.dev"] : undefined,
   async rewrites() {
     if (!hubOrigin || !basePath) return [];
     // Keep the existing Vercel domain. Hub deploys independently on Pages.
