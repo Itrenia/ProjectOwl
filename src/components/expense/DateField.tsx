@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight } from "../ui/icons";
-import { Menu } from "../ui/kit";
+import { Sheet } from "../ui/kit";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -26,9 +26,18 @@ export function dateLabel(ymd: string) {
   };
 }
 
+/** The date `n` days before today, as YYYY-MM-DD. */
+function daysAgo(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return toYmd(d);
+}
+
 /**
- * Date field with the design's calendar popover: month paging, the chosen
- * day in ink, and a Today shortcut. `readOnly` renders the field alone.
+ * Date field that opens a bottom-sheet calendar, sized for thumbs: quick
+ * chips for the last few days (most expenses are logged within a day or
+ * two), 44px day cells, swipe left/right to change month, and today ringed.
+ * Tapping a day picks it and closes. `readOnly` renders the field alone.
  */
 export default function DateField({ value, onChange, readOnly = false }: { value: string; onChange?: (ymd: string) => void; readOnly?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -36,7 +45,9 @@ export default function DateField({ value, onChange, readOnly = false }: { value
     const d = parse(value);
     return { y: d.getFullYear(), m: d.getMonth() };
   });
+  const swipeX = useRef<number | null>(null);
   const label = dateLabel(value);
+  const today = todayYmd();
 
   const openPicker = () => {
     const d = parse(value);
@@ -53,12 +64,28 @@ export default function DateField({ value, onChange, readOnly = false }: { value
     setOpen(false);
   };
 
+  const onTouchStart = (e: React.TouchEvent) => (swipeX.current = e.touches[0].clientX);
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (swipeX.current === null) return;
+    const dx = e.changedTouches[0].clientX - swipeX.current;
+    swipeX.current = null;
+    if (Math.abs(dx) > 50) shift(dx < 0 ? 1 : -1);
+  };
+
   const first = new Date(view.y, view.m, 1).getDay();
   const days = new Date(view.y, view.m + 1, 0).getDate();
-  const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  // Always six rows, so the sheet doesn't change height between months.
+  const cells: (number | null)[] = Array.from({ length: 42 }, (_, i) => {
+    const d = i - first + 1;
+    return d >= 1 && d <= days ? d : null;
+  });
+  const quick = [0, 1, 2, 3].map((n) => {
+    const ymd = daysAgo(n);
+    return { ymd, text: n === 0 ? "Today" : n === 1 ? "Yesterday" : dateLabel(ymd).top };
+  });
 
   return (
-    <div className="relative">
+    <>
       <button
         type="button"
         disabled={readOnly}
@@ -72,45 +99,82 @@ export default function DateField({ value, onChange, readOnly = false }: { value
           <span className="block text-[10.5px] font-normal text-[var(--ds-muted)]">{label.bottom}</span>
         </span>
       </button>
-      <Menu open={open} onClose={() => setOpen(false)} className="right-0 top-[calc(100%+6px)] w-[310px] !p-4 !rounded-[22px]">
-        <div className="flex items-center justify-between mb-3">
-          <button type="button" aria-label="Previous month" onClick={() => shift(-1)} className="ds-icon-btn !w-8 !h-8 !rounded-full">
-            <ChevronLeft size={16} strokeWidth={2.4} />
-          </button>
-          <span className="text-[15px] font-bold">
-            {MONTHS[view.m]} {view.y}
-          </span>
-          <button type="button" aria-label="Next month" onClick={() => shift(1)} className="ds-icon-btn !w-8 !h-8 !rounded-full">
-            <ChevronRight size={16} strokeWidth={2.4} />
-          </button>
-        </div>
-        <div className="grid grid-cols-7 text-center text-[11px] text-[var(--ds-muted)] mb-1">
-          {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
-            <span key={d} className="py-1">{d}</span>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 text-center gap-y-1">
-          {cells.map((d, i) => {
-            if (d === null) return <span key={`b${i}`} />;
-            const ymd = `${view.y}-${pad(view.m + 1)}-${pad(d)}`;
-            const on = ymd === value;
+
+      <Sheet open={open} onClose={() => setOpen(false)} title="Date" subtitle={`${label.top}, ${label.bottom}`} tall={false}>
+        <div className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 mb-4">
+          {quick.map((q) => {
+            const on = q.ymd === value;
             return (
               <button
-                key={ymd}
+                key={q.ymd}
                 type="button"
-                onClick={() => pick(ymd)}
-                className="mx-auto w-8 h-8 rounded-full text-[13px] tabular"
-                style={on ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)", fontWeight: 700 } : undefined}
+                onClick={() => pick(q.ymd)}
+                aria-pressed={on}
+                className="shrink-0 h-10 px-4 rounded-full text-[13px] font-bold border"
+                style={
+                  on
+                    ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)", borderColor: "transparent" }
+                    : { background: "var(--ds-field)", borderColor: "var(--ds-field-stroke)" }
+                }
               >
-                {d}
+                {q.text}
               </button>
             );
           })}
         </div>
-        <button type="button" onClick={() => pick(todayYmd())} className="ds-btn w-full h-10 rounded-[20px] mt-3 bg-[#BAC8E0] text-[#1f1f1f] text-[13px]">
-          Today
-        </button>
-      </Menu>
-    </div>
+
+        <div className="flex items-center justify-between mb-2">
+          <button type="button" aria-label="Previous month" onClick={() => shift(-1)} className="ds-icon-btn !w-11 !h-11 !rounded-full">
+            <ChevronLeft size={20} strokeWidth={2.4} />
+          </button>
+          <span className="text-[17px] font-bold" aria-live="polite">
+            {MONTHS[view.m]} {view.y}
+          </span>
+          <button type="button" aria-label="Next month" onClick={() => shift(1)} className="ds-icon-btn !w-11 !h-11 !rounded-full">
+            <ChevronRight size={20} strokeWidth={2.4} />
+          </button>
+        </div>
+
+        <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} className="select-none">
+          <div className="grid grid-cols-7 text-center text-[12px] font-bold text-[var(--ds-muted)] mb-1">
+            {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+              <span key={i} className="py-1.5">{d}</span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-y-1">
+            {cells.map((d, i) => {
+              if (d === null) return <span key={`b${i}`} className="h-11" />;
+              const ymd = `${view.y}-${pad(view.m + 1)}-${pad(d)}`;
+              const on = ymd === value;
+              const isToday = ymd === today;
+              return (
+                <button
+                  key={ymd}
+                  type="button"
+                  onClick={() => pick(ymd)}
+                  aria-label={`${d} ${MONTHS[view.m]} ${view.y}`}
+                  aria-pressed={on}
+                  className="h-11 flex items-center justify-center"
+                >
+                  <span
+                    className="w-11 h-11 rounded-full flex items-center justify-center text-[15px] tabular"
+                    style={
+                      on
+                        ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)", fontWeight: 700 }
+                        : isToday
+                          ? { boxShadow: "inset 0 0 0 1.5px var(--ds-primary)", fontWeight: 700 }
+                          : undefined
+                    }
+                  >
+                    {d}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="text-center text-[11px] text-[var(--ds-muted)] mt-3">Swipe the calendar to change month</p>
+      </Sheet>
+    </>
   );
 }
