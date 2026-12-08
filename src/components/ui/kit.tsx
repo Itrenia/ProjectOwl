@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, CloseIcon } from "./icons";
 
@@ -285,14 +285,50 @@ export function Popup({
   );
 }
 
-/** Anchored dropdown list (group pickers). Closes on outside tap. */
+/**
+ * Anchored dropdown (group pickers, Paid by, date). Closes on outside tap.
+ *
+ * Rendered into <body>, not in place: every .ds-card has backdrop-filter,
+ * which makes it its own stacking context, so an in-place menu's z-index only
+ * counted inside its card and the next card down painted over it. A fixed box
+ * copies the anchor's (the menu's parent's) rect, so `className` offsets like
+ * `top-[calc(100%+6px)] right-0` still position the menu against the anchor.
+ */
 export function Menu({ open, onClose, children, className = "" }: { open: boolean; onClose: () => void; children: ReactNode; className?: string }) {
   useEscape(open, onClose);
-  if (!open) return null;
+  const marker = useRef<HTMLSpanElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+
+  const measure = useCallback(() => {
+    const anchor = marker.current?.parentElement;
+    if (anchor) setRect(anchor.getBoundingClientRect());
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return setRect(null);
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [open, measure]);
+
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className={`ds-menu absolute z-50 p-2 ${className}`}>{children}</div>
+      <span ref={marker} hidden />
+      {open &&
+        rect &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[74]" onClick={onClose} />
+            <div className="fixed z-[75] pointer-events-none" style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height }}>
+              <div className={`ds-menu absolute p-2 pointer-events-auto ${className}`}>{children}</div>
+            </div>
+          </>,
+          document.body
+        )}
     </>
   );
 }
