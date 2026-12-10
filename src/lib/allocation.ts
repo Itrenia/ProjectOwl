@@ -127,7 +127,8 @@ export function computeAllocation(
     for (let u = 0; u < cnt; u++) {
       const assigned = unitState[unitKey(i, u)] ?? [];
       if (assigned.length === 0) {
-        unassignedUnits++;
+        // A free line has nothing to split, so it needn't be claimed.
+        if (Math.abs(item.price) >= 0.005) unassignedUnits++;
         continue;
       }
       assignedUnits++;

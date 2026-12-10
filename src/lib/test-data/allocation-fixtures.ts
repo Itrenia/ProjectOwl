@@ -132,6 +132,18 @@ export const ALLOCATION_FIXTURES: AllocationFixture[] = [
     },
   },
   {
+    // A free line ($0 sauce, a comped side) has nothing to split, so leaving
+    // it unclaimed must not block Done.
+    name: "free-item-needs-no-claim",
+    description: "A $0 item left unclaimed doesn't count as unassigned.",
+    items: [
+      { nm: "Burger", price: 12 },
+      { nm: "Sauce", price: 0, cnt: 2 },
+    ],
+    unitState: { [unitKey(0, 0)]: [A] },
+    expectedTotals: { [A]: 12 },
+  },
+  {
     name: "partial-unassigned",
     description:
       "Two items but only one assigned — the other is flagged unassigned.",

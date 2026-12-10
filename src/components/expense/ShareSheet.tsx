@@ -33,7 +33,8 @@ export function evenShares(ids: string[], total: number): Record<string, number>
  *  - kind "payer": Single Person (pick one, they cover it) | Multiple People
  *  - kind "split": Even Split (tick people) | Custom Split
  * The custom tab takes Amount or %; the bar underneath shows what's accounted
- * for, and Done unlocks only when it all is.
+ * for, and Done unlocks only when it all is. Until someone types a figure,
+ * the custom tab keeps the total spread evenly over whoever is ticked.
  */
 export default function ShareSheet({
   open,
@@ -60,6 +61,8 @@ export default function ShareSheet({
   const [selected, setSelected] = useState<string[]>(initial.selected);
   const [unit, setUnit] = useState<"amount" | "percent">("amount");
   const [raw, setRaw] = useState<Record<string, string>>({});
+  // Has a figure been typed in the custom tab? Until then it follows an even split.
+  const [typed, setTyped] = useState(false);
 
   // Reload the draft each time the sheet opens; closing with X discards it.
   useEffect(() => {
@@ -67,6 +70,7 @@ export default function ShareSheet({
     setMode(initial.mode);
     setSelected(initial.selected);
     setUnit("amount");
+    setTyped(initial.mode === "custom");
     setRaw(Object.fromEntries(Object.entries(initial.values).map(([k, v]) => [k, v ? v.toFixed(2) : ""])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -104,17 +108,27 @@ export default function ShareSheet({
   const left = round2(total - accounted);
   const balanced = selected.length > 0 && Math.abs(left) < 0.01;
 
+  /** Raw inputs for an even split of the total over `ids`, in the current unit. */
+  const evenRaw = (ids: string[], u = unit) => {
+    const even = evenShares(ids, total);
+    return Object.fromEntries(ids.map((id) => [id, u === "percent" ? (total ? round2((even[id] / total) * 100).toString() : "") : even[id].toFixed(2)]));
+  };
+
   const toggle = (id: string) => {
     if (mode === "simple" && kind === "payer") return setSelected([id]);
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    setSelected(next);
+    if (mode === "custom" && !typed) setRaw(evenRaw(next));
   };
 
   const switchMode = (next: "simple" | "custom") => {
     if (next === mode) return;
     if (next === "custom") {
-      // Start the custom tab from what the simple tab showed, so nothing jumps.
+      // Start the custom tab from what the simple tab showed, so nothing jumps;
+      // ticking more people from there keeps it even until a figure is typed.
       setUnit("amount");
-      setRaw(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.toFixed(2)])));
+      setTyped(false);
+      setRaw(evenRaw(selected, "amount"));
     } else if (kind === "payer") {
       setSelected((s) => (s.length ? [s.reduce((a, b) => ((values[a] ?? 0) >= (values[b] ?? 0) ? a : b))] : [meId]));
     }
@@ -203,7 +217,10 @@ export default function ShareSheet({
                     disabled={!on}
                     value={on ? raw[m.id] ?? "" : ""}
                     placeholder={unit === "amount" ? "$0.00" : "0%"}
-                    onChange={(e) => setRaw((r) => ({ ...r, [m.id]: e.target.value.replace(/[^\d.]/g, "") }))}
+                    onChange={(e) => {
+                      setTyped(true);
+                      setRaw((r) => ({ ...r, [m.id]: e.target.value.replace(/[^\d.]/g, "") }));
+                    }}
                     className="w-full h-10 rounded-[12px] border border-[rgb(31_31_31/0.15)] bg-white px-3 text-right text-[14px] font-bold text-[#1f1f1f] disabled:opacity-40 outline-none focus:border-[#1f1f1f]"
                   />
                 </label>

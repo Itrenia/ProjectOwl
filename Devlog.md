@@ -1,5 +1,49 @@
 # ProjectOwl — Devlog
 
+## 2026-12-10 — Clearer split/payer views, editable ItreAI prices, land on the group after saving
+
+### Done
+- View Expense: "Paid by" opens who paid and how much; the split chip opens
+  "Who's splitting" with each person's share (and, for scanned expenses, the
+  items they had); "Receipt items" stays its own sheet. Item claimers there
+  are named chips instead of bare initials (two people can share an initial).
+- The paid/split card lists everyone in the split ("Split between You, Sam
+  and Priya") on the view page and on the composer once a split exists.
+- ItreAI: tap an item's "Base" price to correct a misread. The scanned
+  printed total is shown and editable, and Done stays locked with a warning
+  until items + tax + others − discounts equal it.
+- Paid by → Multiple People and Split with → Custom Split spread the total
+  evenly over whoever is ticked, re-spreading as people are added or
+  removed, until a figure is typed by hand.
+- ItreAI: "Reset to default" at the top of the item list (greyed out until a
+  price, tax/discount or the receipt total is changed) puts every value back
+  as scanned; claims stay.
+  Bold item prices are labelled "incl. tax & disc." next to the receipt's
+  Base price.
+- ItreAI: choosing who you're assigning for is step 1: the people card is
+  outlined with a numbered prompt until someone is picked, names are proper
+  chips, and tapping an item first scrolls back up and shakes the card.
+- $0 items don't need anyone assigned; they show as "Free" and don't block
+  Done (allocation fixture `free-item-needs-no-claim`).
+
+### Fixed
+- Saving a new expense cleared the form immediately, then the group route
+  took ~1s to load, so it looked like nothing happened. The form now stays
+  filled showing "Saving…" until the group's expense list takes over.
+
+## 2026-12-10 — New Expense: show what's required and what's locked
+
+### Done
+- Required fields that are still empty (amount, expense name, group, split)
+  get a dashed outline and a "Required" tag; the tag turns into a check once
+  the field is filled.
+- Before a group is picked, the Paid by / Split card and the ItreAI button
+  are greyed out with a lock and a "Pick a group first" hint, instead of
+  looking tappable but doing nothing.
+- A "To save, add: …" line above Save lists exactly what's still missing.
+- Disabled primary buttons are now an outlined, faint pill rather than a
+  solid grey one, so they no longer read as pressable (applies app-wide).
+
 ## 2026-12-06 — ItreSplit UI revamp (Penpot "ItreSplit UI") + in-memory demo
 
 ### Done
