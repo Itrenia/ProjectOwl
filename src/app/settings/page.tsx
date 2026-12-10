@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { appPath } from "@/lib/app-path";
+import { appPath, hubHomeUrl } from "@/lib/app-path";
 import { getSessionUser, signOut, type SessionUser } from "@/lib/session";
 import { currentTheme, setTheme } from "@/lib/theme";
 import { isDraftDirty, setDraftDirty } from "@/lib/draft-guard";
 import { tapLight } from "@/lib/haptics";
 import { PageHeader, PersonAvatar, Popup } from "@/components/ui/kit";
-import { LogoutIcon, MoonIcon } from "@/components/ui/icons";
+import { ChevronLeft, LogoutIcon, MoonIcon } from "@/components/ui/icons";
 
 /**
  * Settings tab. The Penpot file has the tab but no screen behind it, so this
@@ -43,6 +43,7 @@ export default function SettingsPage() {
 
   if (!user) return null;
   const showEmail = user.email && !user.email.endsWith("@telegram.invalid");
+  const hubHome = hubHomeUrl();
 
   return (
     <main className="ds-page">
@@ -71,6 +72,17 @@ export default function SettingsPage() {
           </span>
         </button>
       </section>
+
+      {/* Plain <a>, not next/link: Link would prepend the base path and
+          keep the user inside Owl instead of reaching Hub at the root. */}
+      {hubHome && (
+        <section className="ds-card p-2 mb-3">
+          <a href={hubHome} className="w-full flex items-center gap-3 px-3 h-14 rounded-[14px]">
+            <ChevronLeft size={20} />
+            <span className="flex-1 text-left text-[15px] font-semibold">Back to ItreHub</span>
+          </a>
+        </section>
+      )}
 
       <button type="button" onClick={requestSignOut} className="ds-btn ds-btn-danger-outline w-full mt-2">
         <LogoutIcon size={18} />
