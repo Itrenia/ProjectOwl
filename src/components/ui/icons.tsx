@@ -97,6 +97,12 @@ export const CalendarIcon = (p: IconProps) => (
     <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
   </Svg>
 );
+export const LockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8.25 10.5V7.75a3.75 3.75 0 0 1 7.5 0v2.75" />
+  </Svg>
+);
 export const PencilIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5 4 20Z" />

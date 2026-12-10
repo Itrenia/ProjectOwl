@@ -1,5 +1,18 @@
 # ProjectOwl — Devlog
 
+## 2026-12-10 — New Expense: show what's required and what's locked
+
+### Done
+- Required fields that are still empty (amount, expense name, group, split)
+  get a dashed outline and a "Required" tag; the tag turns into a check once
+  the field is filled.
+- Before a group is picked, the Paid by / Split card and the ItreAI button
+  are greyed out with a lock and a "Pick a group first" hint, instead of
+  looking tappable but doing nothing.
+- A "To save, add: …" line above Save lists exactly what's still missing.
+- Disabled primary buttons are now an outlined, faint pill rather than a
+  solid grey one, so they no longer read as pressable (applies app-wide).
+
 ## 2026-12-06 — ItreSplit UI revamp (Penpot "ItreSplit UI") + in-memory demo
 
 ### Done

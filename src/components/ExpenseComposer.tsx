@@ -17,7 +17,7 @@ import type { TransactionWithDetails } from "@/lib/actions/transactions";
 import { isClosedGroup } from "@/lib/groups-view";
 import GroupSelect from "./ui/GroupSelect";
 import { BackPill, usd } from "./ui/kit";
-import { SparkleIcon } from "./ui/icons";
+import { LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
 import ShareSheet, { evenShares, type ShareResult } from "./expense/ShareSheet";
@@ -306,6 +306,13 @@ export default function ExpenseComposer({
   const groupName = group?.name ?? editing?.groupName ?? "";
   const gapKind = Math.abs(splitGap) >= 0.01 ? "split" : Math.abs(payGap) >= 0.01 ? "payment" : null;
   const gap = gapKind === "split" ? splitGap : payGap;
+  // What still blocks Save, in the order the form asks for it.
+  const missing = [
+    amount > 0 ? null : "amount",
+    title.trim() ? null : "name",
+    groupId ? null : "group",
+    hasSplit ? null : "who's splitting",
+  ].filter((m): m is string => !!m);
 
   return (
     <main className="ds-page min-h-full flex flex-col">
@@ -322,17 +329,24 @@ export default function ExpenseComposer({
         )}
       </div>
 
-      <AmountCard amount={amount} hint={amountHint} onTap={finishing ? undefined : () => setSheet("amount")} />
+      <AmountCard amount={amount} hint={amountHint} needed={amount <= 0} onTap={finishing ? undefined : () => setSheet("amount")} />
 
       <div className="mt-6">
-        <FieldLabel>Expense name</FieldLabel>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Ramen night" maxLength={80} className="ds-field" />
+        <FieldLabel status={title.trim() ? "done" : "required"}>Expense name</FieldLabel>
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Ramen night"
+          maxLength={80}
+          aria-required
+          className={`ds-field ${title.trim() ? "" : "ds-needs"}`}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3 mt-5 relative z-10">
         <div>
-          <FieldLabel>Group</FieldLabel>
-          <GroupSelect groups={groups} value={groupId} onChange={changeGroup} />
+          <FieldLabel status={groupId ? "done" : "required"}>Group</FieldLabel>
+          <GroupSelect groups={groups} value={groupId} onChange={changeGroup} needed />
         </div>
         <div>
           <FieldLabel>Date</FieldLabel>
@@ -349,6 +363,8 @@ export default function ExpenseComposer({
           splitByAI={!!ai || (!!keptItems && !split)}
           splitHint={ai ? "Tap to edit" : undefined}
           splitWarn={gapKind === "split"}
+          splitNeeded={!hasSplit}
+          lockedHint={groupId ? undefined : "Pick a group first to choose who paid and who's splitting"}
           onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
         />
       </div>
@@ -365,16 +381,29 @@ export default function ExpenseComposer({
       )}
       {saveError && <p className="text-[13px] ds-neg text-center mt-5" role="alert">{saveError}</p>}
 
-      <div className="mt-auto pt-10 flex gap-3">
+      <div className="mt-auto pt-10">
+      {missing.length > 0 && (
+        <p className="text-center text-[12px] text-[var(--ds-muted)] mb-3">
+          To save, add: <span className="font-bold text-[var(--ds-ink)]">{missing.join(" · ")}</span>
+        </p>
+      )}
+      <div className="flex gap-3">
         <button type="button" onClick={save} disabled={!canSave || saving} className="ds-btn ds-btn-primary flex-1">
           {saving ? "Saving…" : "Save"}
         </button>
         {!finishing && (
-          <button type="button" onClick={() => setStage("scan")} disabled={!groupId} className="ds-btn ds-btn-ai w-[108px] disabled:opacity-60">
-            <SparkleIcon size={20} />
+          <button
+            type="button"
+            onClick={() => setStage("scan")}
+            disabled={!groupId}
+            title={groupId ? undefined : "Pick a group to scan with ItreAI"}
+            className="ds-btn ds-btn-ai w-[108px] disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed"
+          >
+            {groupId ? <SparkleIcon size={20} /> : <LockIcon size={17} strokeWidth={2} />}
             ItreAI
           </button>
         )}
+      </div>
       </div>
 
       <Calculator
