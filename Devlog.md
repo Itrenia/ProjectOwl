@@ -1,5 +1,20 @@
 # ProjectOwl — Devlog
 
+## 2026-12-11 — "Back to ItreHub" on Settings
+
+### Done
+- Settings has a "Back to ItreHub" row between Night mode and Sign out.
+  Before this, the only way from Split back to Hub was the browser back
+  button or typing the URL.
+- Shown only when `NEXT_PUBLIC_BASE_PATH` is set (Owl mounted under Hub at
+  `/projectowl`). Standalone Owl has no Hub, so the row is hidden there.
+  Covered by `npm run test:hub-auth`.
+
+### Architecture decisions
+- `hubHomeUrl()` in `src/lib/app-path.ts` returns `/`, the domain root Hub
+  owns in the shared-host layout. The row is a plain `<a>`: `next/link`
+  would prepend the base path and keep the user inside Owl.
+
 ## 2026-12-10 — Clearer split/payer views, editable ItreAI prices, land on the group after saving
 
 ### Done

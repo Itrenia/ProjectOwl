@@ -8,7 +8,7 @@ import * as schema from "../src/lib/db/schema";
 import { verifyHubSession } from "../src/lib/auth/hub-session";
 import { visibleUsers } from "../src/lib/auth/user-directory";
 import { resolveTelegramUser } from "../src/lib/auth/telegram-user";
-import { appPath, appFetch } from "../src/lib/app-path";
+import { appPath, appFetch, hubHomeUrl } from "../src/lib/app-path";
 import { authMode } from "../src/lib/auth/mode";
 
 const originalBase = process.env.NEXT_PUBLIC_BASE_PATH;
@@ -74,6 +74,15 @@ test("Owl URLs stay under its prefix; local development remains at root", async 
   assert.throws(() => appPath("//evil.test"));
   process.env.NEXT_PUBLIC_BASE_PATH = "";
   assert.equal(appPath("/api/groups"), "/api/groups");
+});
+
+test("Hub link points at the domain root only when Owl is mounted under Hub", () => {
+  process.env.NEXT_PUBLIC_BASE_PATH = "/projectowl";
+  assert.equal(hubHomeUrl(), "/");
+  process.env.NEXT_PUBLIC_BASE_PATH = "";
+  assert.equal(hubHomeUrl(), null);
+  delete process.env.NEXT_PUBLIC_BASE_PATH;
+  assert.equal(hubHomeUrl(), null);
 });
 
 test("first Telegram sign-in creates one account even with concurrent requests", async () => {
