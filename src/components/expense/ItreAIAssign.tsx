@@ -70,7 +70,7 @@ export default function ItreAIAssign({
   initialAdjustments: Adjustments;
   /** Total printed on the receipt. Omit when unknown; the check is then skipped. */
   initialReceiptTotal?: number;
-  /** The values as ItreAI read them, for "Restore scanned values". */
+  /** The values as ItreAI read them, for "Reset to default". */
   scanned: { items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number };
   onCancel: () => void;
   onDone: (r: ItreAIResult) => void;
@@ -228,7 +228,19 @@ export default function ItreAIAssign({
 
         {/* Items */}
         <section className="ds-card px-4 py-1 mb-3">
-          <div className="pt-3 -mb-1 space-y-1">
+          <div className="flex items-center justify-between gap-3 pt-3">
+            <span className="text-[13px] font-bold">Items</span>
+            <button
+              type="button"
+              onClick={restore}
+              disabled={!edited}
+              title={edited ? "Put prices, tax, discounts and the receipt total back to what ItreAI scanned" : "Nothing changed yet"}
+              className="ds-btn ds-btn-ghost !h-8 !px-3 !text-[12px] disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Reset to default
+            </button>
+          </div>
+          <div className="pt-2 -mb-1 space-y-1">
             <p className="text-[11.5px] text-[var(--ds-muted)]">
               {active ? (
                 <>
@@ -338,14 +350,6 @@ export default function ItreAIAssign({
 
         {/* Totals */}
         <section className="ds-card p-4 mb-4">
-          {edited && (
-            <div className="flex items-center justify-between gap-3 mb-3 pb-3 border-b border-[var(--ds-field-stroke)]">
-              <span className="text-[11.5px] text-[var(--ds-muted)]">You&apos;ve changed values ItreAI scanned.</span>
-              <button type="button" onClick={restore} className="ds-btn ds-btn-ghost !h-8 !px-3 !text-[12px] shrink-0">
-                Restore scanned values
-              </button>
-            </div>
-          )}
           <div className="flex justify-between text-[13px] mb-3">
             <span className="text-[var(--ds-muted)]">Receipt sub-total</span>
             <span className="font-bold tabular">{usd(subtotal)}</span>
