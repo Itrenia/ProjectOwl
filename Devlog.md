@@ -15,6 +15,13 @@
 - Paid by → Multiple People and Split with → Custom Split spread the total
   evenly over whoever is ticked, re-spreading as people are added or
   removed, until a figure is typed by hand.
+- ItreAI: "Restore scanned values" (shown once a price, tax/discount or the
+  receipt total is changed) puts every value back as scanned; claims stay.
+  Bold item prices are labelled "incl. tax & disc." next to the receipt's
+  Base price.
+- ItreAI: choosing who you're assigning for is step 1: the people card is
+  outlined with a numbered prompt until someone is picked, names are proper
+  chips, and tapping an item first scrolls back up and shakes the card.
 - $0 items don't need anyone assigned; they show as "Free" and don't block
   Done (allocation fixture `free-item-needs-no-claim`).
 

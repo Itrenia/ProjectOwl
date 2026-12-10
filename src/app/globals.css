@@ -1095,6 +1095,18 @@ body::before {
 .ds-needs {
   border: 1.5px dashed color-mix(in srgb, var(--ds-ink) 55%, transparent) !important;
 }
+/* "Do this first": a short shake to point at a control that was skipped. */
+@keyframes ds-nudge {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+.ds-nudge {
+  animation: ds-nudge 420ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-nudge { animation: none; }
+}
 /* A control that can't be used yet (e.g. waiting on a group). */
 .ds-locked {
   opacity: 0.4;

@@ -293,6 +293,7 @@ export default function ExpenseComposer({
         initialUnitState={ai?.unitState}
         initialAdjustments={ai?.adjustments ?? scanned.adjustments}
         initialReceiptTotal={ai?.receiptTotal ?? scanned.receiptTotal}
+        scanned={scanned}
         onCancel={() => setStage(ai ? "finish" : "form")}
         onDone={(r) => {
           setAi(r);

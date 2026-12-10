@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { lineAmount, netAdjustment, type AdjustmentKey, type Adjustments } from "@/lib/adjustments";
 import { computeAllocation, unitKey, type AllocItem, type UnitState } from "@/lib/allocation";
 import { tapLight } from "@/lib/haptics";
@@ -56,6 +56,7 @@ export default function ItreAIAssign({
   initialUnitState = {},
   initialAdjustments,
   initialReceiptTotal,
+  scanned,
   onCancel,
   onDone,
 }: {
@@ -69,10 +70,19 @@ export default function ItreAIAssign({
   initialAdjustments: Adjustments;
   /** Total printed on the receipt. Omit when unknown; the check is then skipped. */
   initialReceiptTotal?: number;
+  /** The values as ItreAI read them, for "Restore scanned values". */
+  scanned: { items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number };
   onCancel: () => void;
   onDone: (r: ItreAIResult) => void;
 }) {
   const [active, setActive] = useState<string | null>(null);
+  const [nudge, setNudge] = useState(0);
+  const pickerRef = useRef<HTMLElement>(null);
+  /** Tapped an item before choosing who for: point back at the people row. */
+  const askWho = () => {
+    pickerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setNudge((n) => n + 1);
+  };
   const [units, setUnits] = useState<UnitState>(initialUnitState);
   const [adjustments, setAdjustments] = useState<Adjustments>(initialAdjustments);
   const [items, setItems] = useState<AllocItem[]>(initialItems);
@@ -87,11 +97,22 @@ export default function ItreAIAssign({
   const adjustmentTotal = netAdjustment(adjustments, subtotal);
   const grand = round2(subtotal + adjustmentTotal);
   const alloc = useMemo(() => computeAllocation(items, units, adjustmentTotal), [items, units, adjustmentTotal]);
+  const edited =
+    items.some((it, i) => Math.abs(it.price - (scanned.items[i]?.price ?? it.price)) >= 0.005) ||
+    JSON.stringify(adjustments) !== JSON.stringify(scanned.adjustments) ||
+    (receiptTotal ?? null) !== (scanned.receiptTotal ?? null);
+  const restore = () => {
+    tapLight();
+    setItems(scanned.items);
+    setAdjustments(scanned.adjustments);
+    setReceiptTotal(scanned.receiptTotal ?? null);
+  };
+  const hasAdjustment = Math.abs(adjustmentTotal) >= 0.005;
   const tallyGap = receiptTotal === null ? 0 : round2(grand - receiptTotal);
   const tallies = Math.abs(tallyGap) < 0.01;
 
   const toggleUnit = (i: number, u: number) => {
-    if (!active) return;
+    if (!active) return askWho();
     tapLight();
     setUnits((prev) => {
       const key = unitKey(i, u);
@@ -101,7 +122,7 @@ export default function ItreAIAssign({
   };
 
   const toggleItem = (i: number) => {
-    if (!active) return;
+    if (!active) return askWho();
     tapLight();
     const cnt = items[i].cnt ?? 1;
     const all = Array.from({ length: cnt }, (_, u) => (units[unitKey(i, u)] ?? []).includes(active)).every(Boolean);
@@ -160,7 +181,11 @@ export default function ItreAIAssign({
         </div>
 
         {/* Group + who we're assigning for */}
-        <section className="ds-card p-4 pb-2 mb-3 relative z-10">
+        <section
+          ref={pickerRef}
+          key={nudge}
+          className={`ds-card p-4 pb-2 mb-3 relative z-10 scroll-mt-4 ${active ? "" : "ds-needs"} ${nudge ? "ds-nudge" : ""}`}
+        >
           <div className="flex items-center gap-4 pb-3 border-b border-[var(--ds-field-stroke)]">
             <div className="flex-1 min-w-0">
               <GroupSelect groups={groups} value={groupId} onChange={onGroupChange} variant="inline" menuClassName="left-[-8px] top-[calc(100%+8px)] w-[250px]" />
@@ -168,10 +193,16 @@ export default function ItreAIAssign({
             <div className="w-px self-stretch bg-[var(--ds-field-stroke)]" />
             <div className="flex-1 min-w-0">
               <p className="text-[10px] text-[var(--ds-muted)]">Assigning for</p>
-              <p className={`text-[14px] font-bold truncate ${active ? "" : "text-[var(--ds-faint)]"}`}>{active ? nameOf(active) : "No one yet"}</p>
+              <p className="text-[14px] font-bold truncate">{active ? nameOf(active) : "Tap a name below"}</p>
             </div>
           </div>
-          <div className="flex gap-1 overflow-x-auto no-scrollbar pt-2 pb-2 -mx-2 px-1">
+          {!active && (
+            <p className="flex items-center gap-2 text-[12.5px] font-bold pt-3">
+              <span className="w-5 h-5 rounded-full bg-[var(--ds-primary)] text-[var(--ds-on-primary)] text-[11px] flex items-center justify-center">1</span>
+              Choose who you&apos;re assigning for
+            </p>
+          )}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-2 pb-2 -mx-2 px-1">
             {people.map((p) => {
               const on = active === p.id;
               return (
@@ -180,8 +211,12 @@ export default function ItreAIAssign({
                   type="button"
                   onClick={() => setActive(on ? null : p.id)}
                   aria-pressed={on}
-                  className="shrink-0 min-w-[78px] px-2 py-1.5 rounded-[12px] text-center"
-                  style={on ? { background: "#1f1f1f", color: "#f5f4f7" } : undefined}
+                  className="shrink-0 min-w-[78px] px-2 py-1.5 rounded-[12px] text-center border"
+                  style={
+                    on
+                      ? { background: "#1f1f1f", color: "#f5f4f7", borderColor: "#1f1f1f" }
+                      : { background: "var(--ds-field)", borderColor: "var(--ds-field-stroke)" }
+                  }
                 >
                   <span className="block text-[12px] font-bold truncate">{p.name}</span>
                   <span className={`block text-[11px] tabular ${on ? "" : "text-[var(--ds-muted)]"}`}>{usd(alloc.totals[p.id] ?? 0)}</span>
@@ -193,7 +228,24 @@ export default function ItreAIAssign({
 
         {/* Items */}
         <section className="ds-card px-4 py-1 mb-3">
-          {!active && <p className="text-[11.5px] text-[var(--ds-muted)] pt-3 -mb-1">Pick someone above, then tap what they had.</p>}
+          <div className="pt-3 -mb-1 space-y-1">
+            <p className="text-[11.5px] text-[var(--ds-muted)]">
+              {active ? (
+                <>
+                  Tap what <span className="font-bold text-[var(--ds-ink)]">{nameOf(active)}</span> had. Pick another name above to switch.
+                </>
+              ) : (
+                <>
+                  <span className="font-bold text-[var(--ds-ink)]">2.</span> Then tap the items they had.
+                </>
+              )}
+            </p>
+            {hasAdjustment && (
+              <p className="text-[11.5px] text-[var(--ds-muted)]">
+                <span className="font-bold text-[var(--ds-ink)]">Bold prices include tax and discounts.</span> Base is the price on the receipt; tap it to fix.
+              </p>
+            )}
+          </div>
           <ul>
             {items.map((it, i) => {
               const cnt = it.cnt ?? 1;
@@ -231,7 +283,8 @@ export default function ItreAIAssign({
                       {free && claimed === 0 ? "Free" : `${claimed}/${cnt} claimed`}
                     </button>
                     <div className="w-[78px] text-right shrink-0">
-                      <p className="text-[15px] font-bold tabular">{usd(shown)}</p>
+                      <p className="text-[15px] font-bold tabular leading-tight">{usd(shown)}</p>
+                      {hasAdjustment && <p className="text-[9.5px] font-bold text-[var(--ds-muted)] leading-tight mb-0.5">incl. tax &amp; disc.</p>}
                       <button
                         type="button"
                         onClick={() => setEditing({ kind: "item", index: i })}
@@ -269,6 +322,7 @@ export default function ItreAIAssign({
                             </span>
                             <span className="w-[78px] text-right">
                               <span className="block text-[13px] font-bold tabular">{usd(shown / cnt)}</span>
+                              {hasAdjustment && <span className="block text-[9px] font-bold text-[var(--ds-muted)]">incl. tax &amp; disc.</span>}
                               <span className="block text-[10px] text-[var(--ds-muted)] tabular">Base {usd(it.price / cnt)}</span>
                             </span>
                           </button>
@@ -284,6 +338,14 @@ export default function ItreAIAssign({
 
         {/* Totals */}
         <section className="ds-card p-4 mb-4">
+          {edited && (
+            <div className="flex items-center justify-between gap-3 mb-3 pb-3 border-b border-[var(--ds-field-stroke)]">
+              <span className="text-[11.5px] text-[var(--ds-muted)]">You&apos;ve changed values ItreAI scanned.</span>
+              <button type="button" onClick={restore} className="ds-btn ds-btn-ghost !h-8 !px-3 !text-[12px] shrink-0">
+                Restore scanned values
+              </button>
+            </div>
+          )}
           <div className="flex justify-between text-[13px] mb-3">
             <span className="text-[var(--ds-muted)]">Receipt sub-total</span>
             <span className="font-bold tabular">{usd(subtotal)}</span>
