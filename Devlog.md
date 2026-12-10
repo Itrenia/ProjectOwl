@@ -1,5 +1,28 @@
 # ProjectOwl — Devlog
 
+## 2026-12-10 — Clearer split/payer views, editable ItreAI prices, land on the group after saving
+
+### Done
+- View Expense: "Paid by" opens who paid and how much; the split chip opens
+  "Who's splitting" with each person's share (and, for scanned expenses, the
+  items they had); "Receipt items" stays its own sheet. Item claimers there
+  are named chips instead of bare initials (two people can share an initial).
+- The paid/split card lists everyone in the split ("Split between You, Sam
+  and Priya") on the view page and on the composer once a split exists.
+- ItreAI: tap an item's "Base" price to correct a misread. The scanned
+  printed total is shown and editable, and Done stays locked with a warning
+  until items + tax + others − discounts equal it.
+- Paid by → Multiple People and Split with → Custom Split spread the total
+  evenly over whoever is ticked, re-spreading as people are added or
+  removed, until a figure is typed by hand.
+- $0 items don't need anyone assigned; they show as "Free" and don't block
+  Done (allocation fixture `free-item-needs-no-claim`).
+
+### Fixed
+- Saving a new expense cleared the form immediately, then the group route
+  took ~1s to load, so it looked like nothing happened. The form now stays
+  filled showing "Saving…" until the group's expense list takes over.
+
 ## 2026-12-10 — New Expense: show what's required and what's locked
 
 ### Done

@@ -77,7 +77,7 @@ export default function ExpenseComposer({
   const [keptItems, setKeptItems] = useState(() => (editing && editing.items.length > 0 ? editing : null));
 
   const [stage, setStage] = useState<Stage>("form");
-  const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments } | null>(null);
+  const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number } | null>(null);
   const [ai, setAi] = useState<ItreAIResult | null>(null);
   const [scanError, setScanError] = useState<string | undefined>();
   const lastPhoto = useRef<File | null>(null);
@@ -174,7 +174,8 @@ export default function ExpenseComposer({
   // ── ItreAI ──────────────────────────────────────────────────────
   const applyScan = (data: ScanData) => {
     const items: AllocItem[] = (data.menu ?? []).map((m) => ({ nm: m.nm || "Item", price: m.price || 0, cnt: m.cnt || 1 }));
-    setScanned({ items, adjustments: deriveScannedAdjustments(data) });
+    const printed = typeof data.total_price === "number" && data.total_price > 0 ? data.total_price : undefined;
+    setScanned({ items, adjustments: deriveScannedAdjustments(data), receiptTotal: printed });
     if (data.merchant && !title) setTitle(data.merchant);
     setAi(null);
     setStage("assign");
@@ -240,15 +241,19 @@ export default function ExpenseComposer({
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Couldn't save this expense");
-      if (isEdit) return onSaved?.();
-      const savedGroup = groupId;
+      if (isEdit) {
+        setSaving(false);
+        return onSaved?.();
+      }
+      // Land on the group's expense list. The group page renders outside
+      // PageSlider, so this form unmounts there; until then it stays filled
+      // and reads "Saving…" instead of flashing a blank form while the route
+      // loads.
       setDraftDirty(false);
-      reset();
-      router.push(`/groups/${savedGroup}`);
+      router.push(`/groups/${groupId}`);
     } catch (e) {
       tapError();
       setSaveError(e instanceof Error ? e.message : "Couldn't save this expense");
-    } finally {
       setSaving(false);
     }
   };
@@ -287,6 +292,7 @@ export default function ExpenseComposer({
         items={ai?.items ?? scanned.items}
         initialUnitState={ai?.unitState}
         initialAdjustments={ai?.adjustments ?? scanned.adjustments}
+        initialReceiptTotal={ai?.receiptTotal ?? scanned.receiptTotal}
         onCancel={() => setStage(ai ? "finish" : "form")}
         onDone={(r) => {
           setAi(r);
@@ -364,6 +370,7 @@ export default function ExpenseComposer({
           splitHint={ai ? "Tap to edit" : undefined}
           splitWarn={gapKind === "split"}
           splitNeeded={!hasSplit}
+          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map(nameOf)}
           lockedHint={groupId ? undefined : "Pick a group first to choose who paid and who's splitting"}
           onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
         />
