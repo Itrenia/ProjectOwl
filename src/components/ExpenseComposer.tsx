@@ -17,7 +17,7 @@ import type { TransactionWithDetails } from "@/lib/actions/transactions";
 import { isClosedGroup } from "@/lib/groups-view";
 import GroupSelect from "./ui/GroupSelect";
 import { BackPill, usd } from "./ui/kit";
-import { SparkleIcon } from "./ui/icons";
+import { LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
 import ShareSheet, { evenShares, type ShareResult } from "./expense/ShareSheet";
@@ -77,7 +77,7 @@ export default function ExpenseComposer({
   const [keptItems, setKeptItems] = useState(() => (editing && editing.items.length > 0 ? editing : null));
 
   const [stage, setStage] = useState<Stage>("form");
-  const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments } | null>(null);
+  const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number } | null>(null);
   const [ai, setAi] = useState<ItreAIResult | null>(null);
   const [scanError, setScanError] = useState<string | undefined>();
   const lastPhoto = useRef<File | null>(null);
@@ -174,7 +174,8 @@ export default function ExpenseComposer({
   // ── ItreAI ──────────────────────────────────────────────────────
   const applyScan = (data: ScanData) => {
     const items: AllocItem[] = (data.menu ?? []).map((m) => ({ nm: m.nm || "Item", price: m.price || 0, cnt: m.cnt || 1 }));
-    setScanned({ items, adjustments: deriveScannedAdjustments(data) });
+    const printed = typeof data.total_price === "number" && data.total_price > 0 ? data.total_price : undefined;
+    setScanned({ items, adjustments: deriveScannedAdjustments(data), receiptTotal: printed });
     if (data.merchant && !title) setTitle(data.merchant);
     setAi(null);
     setStage("assign");
@@ -240,15 +241,19 @@ export default function ExpenseComposer({
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Couldn't save this expense");
-      if (isEdit) return onSaved?.();
-      const savedGroup = groupId;
+      if (isEdit) {
+        setSaving(false);
+        return onSaved?.();
+      }
+      // Land on the group's expense list. The group page renders outside
+      // PageSlider, so this form unmounts there; until then it stays filled
+      // and reads "Saving…" instead of flashing a blank form while the route
+      // loads.
       setDraftDirty(false);
-      reset();
-      router.push(`/groups/${savedGroup}`);
+      router.push(`/groups/${groupId}`);
     } catch (e) {
       tapError();
       setSaveError(e instanceof Error ? e.message : "Couldn't save this expense");
-    } finally {
       setSaving(false);
     }
   };
@@ -287,6 +292,8 @@ export default function ExpenseComposer({
         items={ai?.items ?? scanned.items}
         initialUnitState={ai?.unitState}
         initialAdjustments={ai?.adjustments ?? scanned.adjustments}
+        initialReceiptTotal={ai?.receiptTotal ?? scanned.receiptTotal}
+        scanned={scanned}
         onCancel={() => setStage(ai ? "finish" : "form")}
         onDone={(r) => {
           setAi(r);
@@ -306,6 +313,13 @@ export default function ExpenseComposer({
   const groupName = group?.name ?? editing?.groupName ?? "";
   const gapKind = Math.abs(splitGap) >= 0.01 ? "split" : Math.abs(payGap) >= 0.01 ? "payment" : null;
   const gap = gapKind === "split" ? splitGap : payGap;
+  // What still blocks Save, in the order the form asks for it.
+  const missing = [
+    amount > 0 ? null : "amount",
+    title.trim() ? null : "name",
+    groupId ? null : "group",
+    hasSplit ? null : "who's splitting",
+  ].filter((m): m is string => !!m);
 
   return (
     <main className="ds-page min-h-full flex flex-col">
@@ -322,17 +336,24 @@ export default function ExpenseComposer({
         )}
       </div>
 
-      <AmountCard amount={amount} hint={amountHint} onTap={finishing ? undefined : () => setSheet("amount")} />
+      <AmountCard amount={amount} hint={amountHint} needed={amount <= 0} onTap={finishing ? undefined : () => setSheet("amount")} />
 
       <div className="mt-6">
-        <FieldLabel>Expense name</FieldLabel>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Ramen night" maxLength={80} className="ds-field" />
+        <FieldLabel status={title.trim() ? "done" : "required"}>Expense name</FieldLabel>
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Ramen night"
+          maxLength={80}
+          aria-required
+          className={`ds-field ${title.trim() ? "" : "ds-needs"}`}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3 mt-5 relative z-10">
         <div>
-          <FieldLabel>Group</FieldLabel>
-          <GroupSelect groups={groups} value={groupId} onChange={changeGroup} />
+          <FieldLabel status={groupId ? "done" : "required"}>Group</FieldLabel>
+          <GroupSelect groups={groups} value={groupId} onChange={changeGroup} needed />
         </div>
         <div>
           <FieldLabel>Date</FieldLabel>
@@ -349,6 +370,9 @@ export default function ExpenseComposer({
           splitByAI={!!ai || (!!keptItems && !split)}
           splitHint={ai ? "Tap to edit" : undefined}
           splitWarn={gapKind === "split"}
+          splitNeeded={!hasSplit}
+          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map(nameOf)}
+          lockedHint={groupId ? undefined : "Pick a group first to choose who paid and who's splitting"}
           onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
         />
       </div>
@@ -365,16 +389,29 @@ export default function ExpenseComposer({
       )}
       {saveError && <p className="text-[13px] ds-neg text-center mt-5" role="alert">{saveError}</p>}
 
-      <div className="mt-auto pt-10 flex gap-3">
+      <div className="mt-auto pt-10">
+      {missing.length > 0 && (
+        <p className="text-center text-[12px] text-[var(--ds-muted)] mb-3">
+          To save, add: <span className="font-bold text-[var(--ds-ink)]">{missing.join(" · ")}</span>
+        </p>
+      )}
+      <div className="flex gap-3">
         <button type="button" onClick={save} disabled={!canSave || saving} className="ds-btn ds-btn-primary flex-1">
           {saving ? "Saving…" : "Save"}
         </button>
         {!finishing && (
-          <button type="button" onClick={() => setStage("scan")} disabled={!groupId} className="ds-btn ds-btn-ai w-[108px] disabled:opacity-60">
-            <SparkleIcon size={20} />
+          <button
+            type="button"
+            onClick={() => setStage("scan")}
+            disabled={!groupId}
+            title={groupId ? undefined : "Pick a group to scan with ItreAI"}
+            className="ds-btn ds-btn-ai w-[108px] disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed"
+          >
+            {groupId ? <SparkleIcon size={20} /> : <LockIcon size={17} strokeWidth={2} />}
             ItreAI
           </button>
         )}
+      </div>
       </div>
 
       <Calculator

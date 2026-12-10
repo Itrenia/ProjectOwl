@@ -29,7 +29,7 @@ export default function TransactionPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [drawer, setDrawer] = useState(false);
+  const [drawer, setDrawer] = useState<null | "payer" | "split" | "items">(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -145,10 +145,12 @@ export default function TransactionPage() {
             payerCount={Math.max(1, payers.length)}
             splitLabel={isEven ? `Split evenly (${ids.length})` : "Custom split"}
             splitByAI={hasItems}
-            onSplit={() => setDrawer(true)}
+            splitPeople={[...tx.participants].sort((a, b) => (a.user.id === user.id ? -1 : b.user.id === user.id ? 1 : 0)).map((p) => name(p.user))}
+            onPayer={() => setDrawer("payer")}
+            onSplit={() => setDrawer("split")}
           />
           {hasItems && (
-            <button type="button" onClick={() => setDrawer(true)} className="ds-card !rounded-[18px] w-full flex items-center gap-3 px-4 py-3 text-left">
+            <button type="button" onClick={() => setDrawer("items")} className="ds-card !rounded-[18px] w-full flex items-center gap-3 px-4 py-3 text-left">
               <span className="flex-1">
                 <span className="block text-[14px] font-bold">Receipt items</span>
                 <span className="block text-[11px] text-[var(--ds-muted)]">
@@ -171,7 +173,9 @@ export default function TransactionPage() {
         )}
       </div>
 
-      <BreakdownSheet open={drawer} onClose={() => setDrawer(false)} tx={tx} meId={user.id} />
+      <PayerSheet open={drawer === "payer"} onClose={() => setDrawer(null)} tx={tx} meId={user.id} />
+      <SplitSheet open={drawer === "split"} onClose={() => setDrawer(null)} tx={tx} meId={user.id} />
+      <ItemsSheet open={drawer === "items"} onClose={() => setDrawer(null)} tx={tx} meId={user.id} />
 
       <Popup
         open={confirmDelete}
@@ -189,71 +193,142 @@ export default function TransactionPage() {
   );
 }
 
-/** Receipt items (when scanned) and what each person pays. */
-function BreakdownSheet({ open, onClose, tx, meId }: { open: boolean; onClose: () => void; tx: TransactionWithDetails; meId: string }) {
-  const nameOf = (id: string) => (id === meId ? "You" : tx.participants.find((p) => p.user.id === id)?.user.name ?? tx.itemAssignments.find((a) => a.userId === id)?.userName ?? "?");
-  const itemsSum = round2(tx.items.reduce((s, i) => s + i.price, 0));
-  const adjustment = round2(tx.totalAmount - itemsSum);
-  const everyone = tx.participants.length;
-  const hasItems = tx.items.length > 0;
+type SheetProps = { open: boolean; onClose: () => void; tx: TransactionWithDetails; meId: string };
 
+/** You first, then by amount, largest first. */
+function youFirst<T extends { id: string; amount: number }>(rows: T[], meId: string) {
+  return [...rows].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : b.amount - a.amount));
+}
+
+/** One person per row: avatar, name, optional detail line, amount. */
+function PersonRows({ rows, meId }: { rows: { id: string; name: string; amount: number; detail?: string }[]; meId: string }) {
+  return (
+    <ul className="space-y-2">
+      {youFirst(rows, meId).map((r) => (
+        <li key={r.id} className="rounded-[16px] bg-white border border-[rgb(31_31_31/0.1)] px-3.5 py-2.5 flex items-center gap-3 text-[#1f1f1f]">
+          <PersonAvatar name={r.name} size={32} />
+          <span className="flex-1 min-w-0">
+            <span className="block text-[14px] font-bold truncate">{r.name}</span>
+            {r.detail && <span className="block text-[11px] text-[rgb(31_31_31/0.55)] truncate">{r.detail}</span>}
+          </span>
+          <span className="text-[14px] font-bold tabular">{usd(r.amount)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TotalLine({ label, amount }: { label: string; amount: number }) {
+  return (
+    <div className="flex justify-between font-bold text-[13px] pt-3 mt-3 border-t border-[var(--ds-field-stroke)] pb-2">
+      <span>{label}</span>
+      <span className="tabular">{usd(amount)}</span>
+    </div>
+  );
+}
+
+function nameIn(tx: TransactionWithDetails, meId: string, id: string) {
+  if (id === meId) return "You";
+  return (
+    tx.participants.find((p) => p.user.id === id)?.user.name ??
+    tx.payers?.find((p) => p.user?.id === id)?.user?.name ??
+    tx.itemAssignments.find((a) => a.userId === id)?.userName ??
+    (tx.paidByUser?.id === id ? tx.paidByUser.name : "Someone")
+  );
+}
+
+/** Who paid, and how much each. */
+function PayerSheet({ open, onClose, tx, meId }: SheetProps) {
+  const list = (tx.payers ?? []).filter((p) => p.user);
+  const rows =
+    list.length > 0
+      ? list.map((p) => ({ id: p.user!.id, name: nameIn(tx, meId, p.user!.id), amount: p.amountPaid }))
+      : [{ id: tx.paidByUserId, name: nameIn(tx, meId, tx.paidByUserId), amount: tx.totalAmount }];
+  return (
+    <Sheet open={open} onClose={onClose} title="Paid by" subtitle={`${tx.title} · ${rows.length === 1 ? "one payer" : `${rows.length} payers`}`} closeStyle="round" tall={false}>
+      <PersonRows rows={rows} meId={meId} />
+      <TotalLine label="Total paid" amount={rows.reduce((s, r) => s + r.amount, 0)} />
+    </Sheet>
+  );
+}
+
+/** Who's in the split and what each owes; for scanned expenses, which items they had. */
+function SplitSheet({ open, onClose, tx, meId }: SheetProps) {
+  const hasItems = tx.items.length > 0;
+  const itemsOf = (id: string) => {
+    const names = tx.items.filter((it) => tx.itemAssignments.some((a) => a.itemId === it.id && a.userId === id)).map((it) => it.name);
+    return names.length ? names.join(", ") : undefined;
+  };
+  const rows = tx.participants.map((p) => ({
+    id: p.user.id,
+    name: nameIn(tx, meId, p.user.id),
+    amount: p.shareAmount,
+    detail: hasItems ? itemsOf(p.user.id) : undefined,
+  }));
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title={hasItems ? "Receipt items" : "Who pays what"}
-      subtitle={hasItems ? `${tx.title} · Scanned by ItreAI` : tx.title}
+      title="Who's splitting"
+      subtitle={`${tx.title} · ${hasItems ? "Split by ItreAI, tax and discount included" : `${rows.length} people`}`}
       closeStyle="round"
       tall={false}
     >
-      {hasItems && (
-        <>
-          <ul className="space-y-2">
-            {tx.items.map((it) => {
-              const who = tx.itemAssignments.filter((a) => a.itemId === it.id).map((a) => a.userId);
-              return (
-                <li key={it.id} className="rounded-[16px] bg-white border border-[rgb(31_31_31/0.1)] px-3.5 py-2.5 flex items-center gap-3 text-[#1f1f1f]">
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-[14px] font-bold truncate">
-                      {it.name}
-                      {it.quantity > 1 && <span className="font-normal text-[12px] text-[rgb(31_31_31/0.5)] ml-1.5">×{it.quantity}</span>}
-                    </span>
-                    <span className="flex items-center gap-1 mt-1">
-                      {[...new Set(who)].map((u) => (
-                        <PersonAvatar key={u} name={nameOf(u)} size={18} />
-                      ))}
-                      {who.length > 0 && new Set(who).size === everyone && everyone > 2 && (
-                        <span className="text-[11px] text-[rgb(31_31_31/0.55)] ml-1">Everyone</span>
-                      )}
-                    </span>
-                  </span>
-                  <span className="text-[14px] font-bold tabular">{usd(it.price)}</span>
-                </li>
-              );
-            })}
-          </ul>
-          <dl className="mt-4 space-y-1.5 text-[13px]">
-            <div className="flex justify-between"><dt className="text-[var(--ds-muted)]">Subtotal</dt><dd className="tabular">{usd(itemsSum)}</dd></div>
-            {Math.abs(adjustment) >= 0.01 && (
-              <div className="flex justify-between">
-                <dt className="text-[var(--ds-muted)]">{adjustment > 0 ? "Tax and charges" : "Discount"}</dt>
-                <dd className={`tabular ${adjustment < 0 ? "ds-pos" : ""}`}>{adjustment < 0 ? "-" : ""}{usd(adjustment)}</dd>
-              </div>
-            )}
-            <div className="flex justify-between font-bold pt-2 mt-2 border-t border-[var(--ds-field-stroke)]"><dt>Total</dt><dd className="tabular">{usd(tx.totalAmount)}</dd></div>
-          </dl>
-        </>
-      )}
+      <PersonRows rows={rows} meId={meId} />
+      <TotalLine label="Total" amount={tx.totalAmount} />
+    </Sheet>
+  );
+}
 
-      <p className="text-[13px] font-bold mt-5 mb-2">Each person pays</p>
-      <div className="flex flex-wrap gap-2 pb-2">
-        {tx.participants.map((p) => (
-          <span key={p.user.id} className="flex items-center gap-2 h-10 pl-1.5 pr-3 rounded-full bg-white border border-[rgb(31_31_31/0.1)] text-[#1f1f1f]">
-            <PersonAvatar name={p.user.id === meId ? "You" : p.user.name} size={28} />
-            <span className="text-[12.5px] font-bold tabular">{usd(p.shareAmount)}</span>
-          </span>
-        ))}
-      </div>
+/** Receipt items (when scanned), each with who had it. */
+function ItemsSheet({ open, onClose, tx, meId }: SheetProps) {
+  const itemsSum = round2(tx.items.reduce((s, i) => s + i.price, 0));
+  const adjustment = round2(tx.totalAmount - itemsSum);
+  return (
+    <Sheet open={open} onClose={onClose} title="Receipt items" subtitle={`${tx.title} · Scanned by ItreAI`} closeStyle="round" tall={false}>
+      <ul className="space-y-2">
+        {tx.items.map((it) => {
+          const who = [...new Set(tx.itemAssignments.filter((a) => a.itemId === it.id).map((a) => a.userId))].sort((a, b) =>
+            a === meId ? -1 : b === meId ? 1 : 0
+          );
+          return (
+            <li key={it.id} className="rounded-[16px] bg-white border border-[rgb(31_31_31/0.1)] px-3.5 py-2.5 text-[#1f1f1f]">
+              <div className="flex items-center gap-3">
+                <span className="flex-1 min-w-0 text-[14px] font-bold truncate">
+                  {it.name}
+                  {it.quantity > 1 && <span className="font-normal text-[12px] text-[rgb(31_31_31/0.5)] ml-1.5">×{it.quantity}</span>}
+                </span>
+                <span className="text-[14px] font-bold tabular">{usd(it.price)}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {who.length === 0 ? (
+                  <span className="text-[11px] text-[rgb(31_31_31/0.5)]">{it.price < 0.005 ? "Free · not split" : "No one"}</span>
+                ) : (
+                  who.map((u) => {
+                    const n = nameIn(tx, meId, u);
+                    return (
+                      <span key={u} className="flex items-center gap-1 h-6 pl-0.5 pr-2 rounded-full bg-[rgb(31_31_31/0.05)]">
+                        <PersonAvatar name={n} size={20} />
+                        <span className="text-[11px] font-bold">{n}</span>
+                      </span>
+                    );
+                  })
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <dl className="mt-4 space-y-1.5 text-[13px] pb-2">
+        <div className="flex justify-between"><dt className="text-[var(--ds-muted)]">Subtotal</dt><dd className="tabular">{usd(itemsSum)}</dd></div>
+        {Math.abs(adjustment) >= 0.01 && (
+          <div className="flex justify-between">
+            <dt className="text-[var(--ds-muted)]">{adjustment > 0 ? "Tax and charges" : "Discount"}</dt>
+            <dd className={`tabular ${adjustment < 0 ? "ds-pos" : ""}`}>{adjustment < 0 ? "-" : ""}{usd(adjustment)}</dd>
+          </div>
+        )}
+        <div className="flex justify-between font-bold pt-2 mt-2 border-t border-[var(--ds-field-stroke)]"><dt>Total</dt><dd className="tabular">{usd(tx.totalAmount)}</dd></div>
+      </dl>
     </Sheet>
   );
 }

@@ -1091,6 +1091,28 @@ body::before {
 .ds-field[data-open="true"] {
   border-color: var(--ds-ink);
 }
+/* A required field that's still empty: dashed outline so it reads as "fill me". */
+.ds-needs {
+  border: 1.5px dashed color-mix(in srgb, var(--ds-ink) 55%, transparent) !important;
+}
+/* "Do this first": a short shake to point at a control that was skipped. */
+@keyframes ds-nudge {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+.ds-nudge {
+  animation: ds-nudge 420ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-nudge { animation: none; }
+}
+/* A control that can't be used yet (e.g. waiting on a group). */
+.ds-locked {
+  opacity: 0.4;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
 
 .ds-btn {
   display: inline-flex;
@@ -1114,8 +1136,10 @@ body::before {
   padding: 0 24px;
 }
 .ds-btn-primary:disabled {
-  background: var(--ds-disabled);
-  color: rgb(245 244 247 / 0.85);
+  background: color-mix(in srgb, var(--ds-ink) 8%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--ds-ink) 12%, transparent);
+  color: var(--ds-faint);
+  cursor: not-allowed;
 }
 .ds-btn-pill {
   background: var(--ds-sheet);

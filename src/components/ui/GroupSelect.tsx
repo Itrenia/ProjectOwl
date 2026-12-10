@@ -22,6 +22,7 @@ export default function GroupSelect({
   allLabel,
   placeholder = "Select Group",
   disabled = false,
+  needed = false,
   menuClassName = "left-0 top-[calc(100%+6px)] w-[250px]",
 }: {
   groups: GroupOption[];
@@ -31,6 +32,8 @@ export default function GroupSelect({
   allLabel?: string;
   placeholder?: string;
   disabled?: boolean;
+  /** Required and still empty: dashed outline on the "field" trigger. */
+  needed?: boolean;
   menuClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,7 +94,7 @@ export default function GroupSelect({
     );
   } else {
     trigger = (
-      <span className="ds-field !px-2.5 flex items-center gap-2.5" data-open={open}>
+      <span className={`ds-field !px-2.5 flex items-center gap-2.5 ${needed && !selected ? "ds-needs" : ""}`} data-open={open}>
         {selected ? (
           <GroupAvatar name={selected.name} tone={groupTone(selected)} size={32} />
         ) : (
