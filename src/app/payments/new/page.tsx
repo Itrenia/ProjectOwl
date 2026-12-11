@@ -179,7 +179,7 @@ function RecordPayment() {
       {to && (
         <div className="ds-card !rounded-[20px] flex items-center gap-4 px-4 py-4 mt-6">
           <span className="flex items-center gap-1 shrink-0">
-            <PersonAvatar name="You" size={40} />
+            <PersonAvatar name={user.name} size={40} />
             <span className="text-[var(--ds-muted)]">→</span>
             <PersonAvatar name={to.name} size={40} />
           </span>

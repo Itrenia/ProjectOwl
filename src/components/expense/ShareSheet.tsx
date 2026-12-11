@@ -202,7 +202,7 @@ export default function ShareSheet({
                 </button>
               )}
               <button type="button" onClick={() => toggle(m.id)} className="flex-1 flex items-center gap-3 min-w-0 h-full text-left">
-                <PersonAvatar name={nameOf(m)} size={38} />
+                <PersonAvatar name={m.name} size={38} />
                 <span className={`flex-1 truncate text-[14px] ${on ? "font-bold" : ""}`}>{nameOf(m)}</span>
               </button>
               {!showBox && on && <Box on />}
