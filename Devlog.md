@@ -1,5 +1,17 @@
 # ProjectOwl — Devlog
 
+## 2026-12-11 — QR code for the group invite link
+
+### Done
+- Group Settings → Invite link has a "QR code" button next to "Copy link".
+  It makes a fresh invite (same 7-day link as Copy) and shows it as a QR
+  code in a sheet (`src/components/group/InviteQrSheet.tsx`), with "Save
+  image" to download the PNG.
+
+### Architecture decisions
+- Encoded in the browser with the `qrcode` package, never a hosted QR API:
+  the link is a join credential, so it must not go to a third party.
+
 ## 2026-12-11 — Authorization: who you can add, pay and see
 
 ### Fixed
