@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { appFetch, appPath } from "@/lib/app-path";
 import type { GroupPage } from "@/lib/actions/groups";
 import MemberPickerSheet, { type Person } from "../MemberPickerSheet";
+import InviteQrSheet from "./InviteQrSheet";
 import { PersonAvatar, Popup } from "../ui/kit";
 import { CheckIcon, CloseIcon, PencilIcon, TrashIcon } from "../ui/icons";
 
 /**
- * Group settings: rename, members (+ Add, remove), invite link, delete.
+ * Group settings: rename, members (+ Add, remove), invite link (copy or QR
+ * code), delete.
  * Removing people and deleting the group are the creator's ("Admin"), and the
  * server refuses either while money is still open.
  */
@@ -32,6 +34,7 @@ export default function SettingsTab({
   const [removing, setRemoving] = useState<Person | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => setName(group.name), [group.name]);
@@ -86,10 +89,19 @@ export default function SettingsTab({
     if (ok) onDeleted();
   };
 
-  const copyInvite = async () => {
+  const newInviteUrl = async (): Promise<string | null> => {
     const json = await call(`/api/groups/${group.id}/invites`, { method: "POST" });
-    if (!json) return;
-    const url = `${window.location.origin}${appPath(json.data.path)}`;
+    return json ? `${window.location.origin}${appPath(json.data.path)}` : null;
+  };
+
+  const showInviteQr = async () => {
+    const url = await newInviteUrl();
+    if (url) setQrUrl(url);
+  };
+
+  const copyInvite = async () => {
+    const url = await newInviteUrl();
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -151,9 +163,14 @@ export default function SettingsTab({
           <h2 className="text-[13px] font-bold">Invite link</h2>
           <p className="text-[11px] text-[var(--ds-muted)] leading-snug mt-0.5">Anyone with the link can join. Expires in 7 days.</p>
         </div>
-        <button type="button" onClick={copyInvite} disabled={busy} className="ds-btn ds-btn-pill !bg-white !text-[#1f1f1f] !h-[32px] !text-[11.5px] !w-[94px]">
-          {copied ? "Copied" : "Copy link"}
-        </button>
+        <div className="flex flex-col gap-1.5">
+          <button type="button" onClick={copyInvite} disabled={busy} className="ds-btn ds-btn-pill !bg-white !text-[#1f1f1f] !h-[32px] !text-[11.5px] !w-[94px]">
+            {copied ? "Copied" : "Copy link"}
+          </button>
+          <button type="button" onClick={showInviteQr} disabled={busy} className="ds-btn ds-btn-pill !bg-white !text-[#1f1f1f] !h-[32px] !text-[11.5px] !w-[94px]">
+            QR code
+          </button>
+        </div>
       </section>
 
       {note && <p className="text-[12.5px] ds-neg px-1 break-all" role="alert">{note}</p>}
@@ -165,6 +182,7 @@ export default function SettingsTab({
         </button>
       )}
 
+      <InviteQrSheet open={!!qrUrl} onClose={() => setQrUrl(null)} url={qrUrl} groupName={group.name} />
       <MemberPickerSheet open={adding} onClose={() => setAdding(false)} people={people} exclude={group.members.map((m) => m.id)} onDone={addMembers} busy={busy} />
 
       <Popup

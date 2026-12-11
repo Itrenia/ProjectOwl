@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGroupsForUser, createGroup } from "@/lib/actions/groups";
 import { getCurrentUser } from "@/lib/auth";
-import { unauthorized } from "@/lib/auth/guard";
+import { forbidden, unauthorized } from "@/lib/auth/guard";
+import { isStringArray, mayAddMembers } from "@/lib/auth/member-guard";
 import { createTimer } from "@/lib/server-timing";
 import { CODES, ERROR_MESSAGES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
     const me = await getCurrentUser();
     if (!me) return unauthorized();
 
-    const body: { name?: string; memberIds?: string[]; color?: string } = await request.json();
+    const body: { name?: string; memberIds?: unknown; color?: string } = await request.json();
 
     if (!body.name?.trim()) {
       return NextResponse.json<ApiErrorResponse>(
@@ -54,7 +55,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const group = await createGroup(body.name.trim(), me.id, body.memberIds ?? [], body.color);
+    const memberIds = body.memberIds ?? [];
+    if (!isStringArray(memberIds)) {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError("memberIds must be a list of user ids", CODES.MISSING_FIELDS),
+        { status: 400 }
+      );
+    }
+    // Only people you're already connected to; others join via an invite link.
+    if (!(await mayAddMembers(me.id, memberIds))) {
+      return forbidden();
+    }
+
+    const group = await createGroup(body.name.trim(), me.id, memberIds, body.color);
     return NextResponse.json({ success: true, data: group }, { status: 201 });
   } catch (err) {
     console.error("POST /api/groups error:", err);

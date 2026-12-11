@@ -11,6 +11,8 @@ import { resolveTelegramUser } from "../src/lib/auth/telegram-user";
 import { appPath, appFetch, hubHomeUrl } from "../src/lib/app-path";
 import { authMode } from "../src/lib/auth/mode";
 
+const publicOf = ({ id, name, avatarUrl }: { id: string; name: string; avatarUrl: string | null }) => ({ id, name, avatarUrl });
+
 const originalBase = process.env.NEXT_PUBLIC_BASE_PATH;
 const originalMode = process.env.NEXT_PUBLIC_AUTH_MODE;
 afterEach(() => {
@@ -123,14 +125,14 @@ test("existing links preserve history and names never claim another account", as
     const stranger = await resolveTelegramUser(db, { uid: 45, name: "Alice" });
     assert.notEqual(stranger.id, original.id);
     assert.notEqual(stranger.email, original.email);
-    assert.deepEqual(await visibleUsers(db, stranger.id), [stranger]);
+    assert.deepEqual(await visibleUsers(db, stranger.id), [publicOf(stranger)]);
     assert.deepEqual(await visibleUsers(db, stranger.id, original.id), []);
     assert.equal((await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.userId, stranger.id))).length, 0);
     // Unlinking is no longer an account ban, but must never grant old history.
     await db.update(schema.users).set({ telegramId: null }).where(eq(schema.users.id, "legacy"));
     const fresh = await resolveTelegramUser(db, { uid: 44, name: "Alice" });
     assert.notEqual(fresh.id, "legacy");
-    assert.deepEqual(await visibleUsers(db, fresh.id), [fresh]);
+    assert.deepEqual(await visibleUsers(db, fresh.id), [publicOf(fresh)]);
   } finally { await client.close(); }
 });
 

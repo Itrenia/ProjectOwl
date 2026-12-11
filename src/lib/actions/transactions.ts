@@ -1,4 +1,5 @@
 import { getDb, schema } from "@/lib/db";
+import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, desc, and, inArray, getTableColumns } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
@@ -9,8 +10,8 @@ export type Transaction = typeof schema.transactions.$inferSelect;
 
 export interface TransactionWithDetails extends Transaction {
   items: (typeof schema.transactionItems.$inferSelect)[];
-  paidByUser: typeof schema.users.$inferSelect | undefined;
-  participants: { user: typeof schema.users.$inferSelect; shareAmount: number }[];
+  paidByUser: PublicUser | undefined;
+  participants: { user: PublicUser; shareAmount: number }[];
   itemAssignments: (typeof schema.itemAssignments.$inferSelect & { userName: string })[];
   userShare: number; // current user's share
   groupName: string | null;
@@ -19,7 +20,7 @@ export interface TransactionWithDetails extends Transaction {
   /** Everyone who contributed. Length > 1 means the bill went across several
    *  cards, and the single-payer "pay them back" shortcut no longer applies —
    *  the debt is owed to each payer in proportion to what they put in. */
-  payers: { user: typeof schema.users.$inferSelect | undefined; amountPaid: number }[];
+  payers: { user: PublicUser | undefined; amountPaid: number }[];
 }
 
 export interface CreateTransactionInput {
@@ -221,7 +222,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
     .where(and(eq(schema.transactions.id, id), eq(schema.transactions.isDeleted, false))))[0];
   if (!tx) return undefined;
 
-  const paidByUser = (await db.select().from(schema.users).where(eq(schema.users.id, tx.paidByUserId)))[0];
+  const paidByUser = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, tx.paidByUserId)))[0];
 
   const items = await db
     .select()
@@ -235,7 +236,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
 
   const userShares = [];
   for (const p of participantRows) {
-    const user = (await db.select().from(schema.users).where(eq(schema.users.id, p.userId)))[0];
+    const user = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, p.userId)))[0];
     userShares.push({ user: user!, shareAmount: p.shareAmount });
   }
 
@@ -252,7 +253,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
 
   const itemAssignments = [];
   for (const a of rawAssignments) {
-    const u = (await db.select().from(schema.users).where(eq(schema.users.id, a.userId)))[0];
+    const u = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, a.userId)))[0];
     itemAssignments.push({ ...a, userName: u?.name ?? "Unknown" });
   }
 
@@ -266,7 +267,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
     .where(eq(schema.transactionPayers.transactionId, id));
   const payerUsers = payerRows.length
     ? await db
-        .select()
+        .select(publicUserColumns)
         .from(schema.users)
         .where(inArray(schema.users.id, payerRows.map((r) => r.userId)))
     : [];
@@ -371,7 +372,7 @@ export async function getTransactions(params: {
   ])];
   const groupIds = [...new Set(txs.map((t) => t.groupId).filter((g): g is string => g !== null))];
   const [userRows, groupRows] = await Promise.all([
-    db.select().from(schema.users).where(inArray(schema.users.id, userIds)),
+    db.select(publicUserColumns).from(schema.users).where(inArray(schema.users.id, userIds)),
     groupIds.length > 0
       ? db.select().from(schema.groups).where(inArray(schema.groups.id, groupIds))
       : Promise.resolve([]),

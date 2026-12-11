@@ -1,4 +1,5 @@
 import { getDb, schema } from "@/lib/db";
+import { publicUserColumns } from "@/lib/db/public-user";
 import { eq, desc, inArray } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
@@ -74,7 +75,7 @@ export async function getActivitiesForUser(userId: string, limit = 50): Promise<
   const userName = async (id: string | null): Promise<string | null> => {
     if (!id) return null;
     if (!userCache.has(id)) {
-      const u = (await db.select().from(schema.users).where(eq(schema.users.id, id)))[0];
+      const u = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, id)))[0];
       userCache.set(id, u?.name ?? "Unknown");
     }
     return userCache.get(id)!;
