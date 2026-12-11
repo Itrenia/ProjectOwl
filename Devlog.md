@@ -1,5 +1,38 @@
 # ProjectOwl — Devlog
 
+## 2026-12-11 — Authorization: who you can add, pay and see
+
+### Fixed
+- Any group member could add **any** user to a group: `POST /api/groups`
+  (`memberIds`) and `POST /api/groups/[id]/members` (`userIds`) took
+  arbitrary ids, and the members route also looked users up by email. A
+  stranger could be pulled into a group and charged in expenses, and the
+  email lookup told anyone which addresses had accounts. Both routes now only
+  accept people you're already connected to (self, friends, groupmates) via
+  `canAddToGroup` in `src/lib/auth/user-directory.ts`; everyone else joins
+  through an invite link, which is their own consent. The email path,
+  `getUserByEmail` and its error codes are gone (no UI used them).
+- `POST /api/settlements/mark-paid` only checked that you were one of the two
+  parties. It now requires `groupId` and both parties to be members of it
+  (`canRecordPayment` in `src/lib/actions/settlements.ts`), so a payment can
+  only be recorded against your own groupmates. Groupmates can still log a
+  payment that didn't happen, same as Splitwise; receiver confirmation was
+  considered and left out.
+- Every response that carries another user (user directory, group members,
+  transfer plans, transactions, settlements, balances, activity, invite
+  previews) returned the full row: email, `auth_id`, `telegram_id`. These
+  queries now select `publicUserColumns` (`src/lib/db/public-user.ts`): id,
+  name and avatar only. The signed-in user's own email still comes from
+  `/api/auth/me`.
+- Regression suite: `npm run test:authz` (13 cases, in-memory PGlite).
+
+### Architecture decisions
+- Mock mode skips the connection rule (`mayAddMembers` in
+  `src/lib/auth/member-guard.ts`): it's local-only, its picker lists every
+  seeded user, and identity there is a plain cookie anyway.
+- The rules live in actions/helpers rather than the route handlers so they
+  can be tested without a request context; the routes only call them.
+
 ## 2026-12-11 — "Back to ItreHub" on Settings
 
 ### Done

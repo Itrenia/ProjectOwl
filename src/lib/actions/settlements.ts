@@ -1,14 +1,15 @@
 import { getDb, schema } from "@/lib/db";
+import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, and, isNull, desc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
-import type { User } from "./users";
 import { getBalance } from "./balances";
 import { logActivity } from "./activities";
+import { areGroupMembers } from "./groups";
 import { computeNetBalances, minimizeTransfers, type SimpleTransaction } from "@/lib/simplify";
 
 export interface SettlementPlan {
-  from: User;
-  to: User;
+  from: PublicUser;
+  to: PublicUser;
   amount: number;
 }
 
@@ -20,8 +21,8 @@ export interface Settlement {
   amount: number;
   settledAt: string | null;
   createdAt: string;
-  fromUser?: User;
-  toUser?: User;
+  fromUser?: PublicUser;
+  toUser?: PublicUser;
 }
 
 /** Get pending settlements for a user. */
@@ -46,8 +47,8 @@ export async function getPendingSettlements(userId: string): Promise<Settlement[
 
   const result: Settlement[] = [];
   for (const r of relevant) {
-    const fromUser = (await db.select().from(schema.users).where(eq(schema.users.id, r.fromUserId)))[0];
-    const toUser = (await db.select().from(schema.users).where(eq(schema.users.id, r.toUserId)))[0];
+    const fromUser = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, r.fromUserId)))[0];
+    const toUser = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, r.toUserId)))[0];
     result.push({ ...r, fromUser, toUser });
   }
   return result;
@@ -73,7 +74,7 @@ export async function getOptimizedPlan(userId: string): Promise<SettlementPlan[]
 
   // "from" = who pays, "to" = who receives
   const db = getDb();
-  const currentUser = (await db.select().from(schema.users).where(eq(schema.users.id, userId)))[0];
+  const currentUser = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, userId)))[0];
   const result: SettlementPlan[] = [];
 
   if (!currentUser) return result;
@@ -123,10 +124,10 @@ export async function getGroupSettlementPlan(): Promise<SettlementPlan[]> {
   const transfers = minimizeTransfers(computeNetBalances(simpleTxs));
 
   // Resolve user ids to full user rows for the UI.
-  const userCache = new Map<string, User | undefined>();
-  const resolve = async (id: string): Promise<User | undefined> => {
+  const userCache = new Map<string, PublicUser | undefined>();
+  const resolve = async (id: string): Promise<PublicUser | undefined> => {
     if (!userCache.has(id)) {
-      userCache.set(id, (await db.select().from(schema.users).where(eq(schema.users.id, id)))[0]);
+      userCache.set(id, (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, id)))[0]);
     }
     return userCache.get(id);
   };
@@ -149,6 +150,17 @@ export async function markSettled(settlementId: string): Promise<boolean> {
     .where(eq(schema.settlements.id, settlementId))
     .returning({ id: schema.settlements.id });
   return updated.length > 0;
+}
+
+/**
+ * May `actorId` record a payment from `fromUserId` to `toUserId` in `groupId`?
+ * Only as one of the two parties, and only when both are members of the
+ * group, so nobody can log a payment against a stranger.
+ */
+export async function canRecordPayment(actorId: string, fromUserId: string, toUserId: string, groupId: string): Promise<boolean> {
+  if (actorId !== fromUserId && actorId !== toUserId) return false;
+  if (fromUserId === toUserId) return false;
+  return areGroupMembers(groupId, [fromUserId, toUserId]);
 }
 
 /**
