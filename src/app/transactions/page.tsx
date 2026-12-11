@@ -70,8 +70,9 @@ function TransactionsView() {
   if (loading) return <Spinner />;
   if (!user) return null;
 
-  const nameOf = (id: string) => (id === user.id ? "You" : people.find((p) => p.id === id)?.name ?? "Someone");
-  const everyone: Person[] = [{ id: user.id, name: "You" }, ...people.filter((p) => p.id !== user.id)];
+  const realName = (id: string) => (id === user.id ? user.name : people.find((p) => p.id === id)?.name ?? "Someone");
+  const nameOf = (id: string) => (id === user.id ? "You" : realName(id));
+  const everyone: Person[] = [{ id: user.id, name: user.name }, ...people.filter((p) => p.id !== user.id)];
 
   return (
     <main className="ds-page">
@@ -85,7 +86,7 @@ function TransactionsView() {
           <span className="text-[12.5px] font-bold w-[72px]">Paid by</span>
           <button type="button" onClick={() => setPayerOpen(true)} className="ds-field flex-1 !h-[40px] flex items-center justify-between px-3 text-[13px] font-bold">
             <span className="flex items-center gap-2">
-              {payer && <PersonAvatar name={nameOf(payer)} size={24} />}
+              {payer && <PersonAvatar name={realName(payer)} size={24} />}
               {payer ? nameOf(payer) : "Anyone"}
             </span>
             <ChevronDown size={16} />
@@ -102,7 +103,7 @@ function TransactionsView() {
                 className="w-full flex items-center gap-2.5 px-2.5 h-[44px] rounded-[12px] text-[13.5px] text-left hover:bg-black/5"
               >
                 {p.id && <PersonAvatar name={p.name} size={26} />}
-                <span className="flex-1 font-bold">{p.name}</span>
+                <span className="flex-1 font-bold">{p.id ? nameOf(p.id) : p.name}</span>
                 {payer === p.id && <CheckIcon size={16} />}
               </button>
             ))}
@@ -113,7 +114,7 @@ function TransactionsView() {
           <div className="flex-1 flex flex-wrap gap-2">
             {involving.map((id) => (
               <span key={id} className="h-[34px] rounded-full bg-white border border-[rgb(31_31_31/0.1)] flex items-center gap-1.5 pl-1 pr-2 text-[12.5px] font-bold text-[#1f1f1f]">
-                <PersonAvatar name={nameOf(id)} size={26} />
+                <PersonAvatar name={realName(id)} size={26} />
                 {nameOf(id)}
                 <button type="button" aria-label={`Remove ${nameOf(id)}`} onClick={() => setInvolving((s) => s.filter((x) => x !== id))} className="opacity-60">
                   <CloseIcon size={13} />

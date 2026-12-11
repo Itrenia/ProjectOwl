@@ -1,5 +1,22 @@
 # ProjectOwl — Devlog
 
+## 2026-12-11 — Avatars use your real name; Activity no longer hides its last rows
+
+### Fixed
+- Your avatar showed "Y" everywhere because screens passed the "You" label to
+  `PersonAvatar`. Text still reads "You"; avatars now get the real name
+  (Paid-by chip, split people, payer/split sheets, item chips, balances,
+  settle plan, group members, share sheet, Record Payment, transaction
+  filters). `PaidSplitCard` takes `payerAvatarName` and `splitPeople` as
+  `{ label, name }`.
+- Swipe-paged tabs (Home, Groups, Activity, Settings, New expense): long pages
+  left their last rows under the nav island even when scrolled to the end.
+  `.page-slider-container main` was `height: 100%`, so content overflowed
+  `<main>` and the pane's `--nav-clearance` padding landed after main's box,
+  not after the content. Now `height: auto; min-height: 100%` — short pages
+  still don't rubber-scroll (#67). Checked every page at 375×812: no hidden
+  content, no stray horizontal overflow.
+
 ## 2026-12-11 — QR code for the group invite link
 
 ### Done

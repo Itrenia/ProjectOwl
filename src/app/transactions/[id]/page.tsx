@@ -103,6 +103,7 @@ export default function TransactionPage() {
         : { text: "You're not involved", tone: "" };
   const name = (u?: { id: string; name: string }) => (u?.id === user.id ? "You" : u?.name ?? "Someone");
   const payers = (tx.payers ?? []).filter((p) => p.user);
+  const mainPayer = payers.length > 1 ? payers.reduce((a, b) => (a.amountPaid >= b.amountPaid ? a : b)).user ?? undefined : tx.paidByUser;
   const ids = tx.participants.map((p) => p.user.id);
   const even = evenShares(ids, tx.totalAmount);
   const isEven = ids.every((i) => Math.abs((even[i] ?? 0) - (tx.participants.find((p) => p.user.id === i)?.shareAmount ?? 0)) < 0.011);
@@ -141,11 +142,12 @@ export default function TransactionPage() {
       {!isPayment && (
         <div className="mt-6 space-y-3">
           <PaidSplitCard
-            payerName={payers.length > 1 ? name(payers.reduce((a, b) => (a.amountPaid >= b.amountPaid ? a : b)).user) : name(tx.paidByUser)}
+            payerName={name(mainPayer)}
+            payerAvatarName={mainPayer?.name}
             payerCount={Math.max(1, payers.length)}
             splitLabel={isEven ? `Split evenly (${ids.length})` : "Custom split"}
             splitByAI={hasItems}
-            splitPeople={[...tx.participants].sort((a, b) => (a.user.id === user.id ? -1 : b.user.id === user.id ? 1 : 0)).map((p) => name(p.user))}
+            splitPeople={[...tx.participants].sort((a, b) => (a.user.id === user.id ? -1 : b.user.id === user.id ? 1 : 0)).map((p) => ({ label: name(p.user), name: p.user.name }))}
             onPayer={() => setDrawer("payer")}
             onSplit={() => setDrawer("split")}
           />
@@ -201,12 +203,12 @@ function youFirst<T extends { id: string; amount: number }>(rows: T[], meId: str
 }
 
 /** One person per row: avatar, name, optional detail line, amount. */
-function PersonRows({ rows, meId }: { rows: { id: string; name: string; amount: number; detail?: string }[]; meId: string }) {
+function PersonRows({ rows, meId }: { rows: { id: string; name: string; avatarName: string; amount: number; detail?: string }[]; meId: string }) {
   return (
     <ul className="space-y-2">
       {youFirst(rows, meId).map((r) => (
         <li key={r.id} className="rounded-[16px] bg-white border border-[rgb(31_31_31/0.1)] px-3.5 py-2.5 flex items-center gap-3 text-[#1f1f1f]">
-          <PersonAvatar name={r.name} size={32} />
+          <PersonAvatar name={r.avatarName} size={32} />
           <span className="flex-1 min-w-0">
             <span className="block text-[14px] font-bold truncate">{r.name}</span>
             {r.detail && <span className="block text-[11px] text-[rgb(31_31_31/0.55)] truncate">{r.detail}</span>}
@@ -228,7 +230,11 @@ function TotalLine({ label, amount }: { label: string; amount: number }) {
 }
 
 function nameIn(tx: TransactionWithDetails, meId: string, id: string) {
-  if (id === meId) return "You";
+  return id === meId ? "You" : realNameIn(tx, id);
+}
+
+/** The person's own name, even when it's you (avatars show their initial). */
+function realNameIn(tx: TransactionWithDetails, id: string) {
   return (
     tx.participants.find((p) => p.user.id === id)?.user.name ??
     tx.payers?.find((p) => p.user?.id === id)?.user?.name ??
@@ -242,8 +248,8 @@ function PayerSheet({ open, onClose, tx, meId }: SheetProps) {
   const list = (tx.payers ?? []).filter((p) => p.user);
   const rows =
     list.length > 0
-      ? list.map((p) => ({ id: p.user!.id, name: nameIn(tx, meId, p.user!.id), amount: p.amountPaid }))
-      : [{ id: tx.paidByUserId, name: nameIn(tx, meId, tx.paidByUserId), amount: tx.totalAmount }];
+      ? list.map((p) => ({ id: p.user!.id, name: nameIn(tx, meId, p.user!.id), avatarName: realNameIn(tx, p.user!.id), amount: p.amountPaid }))
+      : [{ id: tx.paidByUserId, name: nameIn(tx, meId, tx.paidByUserId), avatarName: realNameIn(tx, tx.paidByUserId), amount: tx.totalAmount }];
   return (
     <Sheet open={open} onClose={onClose} title="Paid by" subtitle={`${tx.title} · ${rows.length === 1 ? "one payer" : `${rows.length} payers`}`} closeStyle="round" tall={false}>
       <PersonRows rows={rows} meId={meId} />
@@ -262,6 +268,7 @@ function SplitSheet({ open, onClose, tx, meId }: SheetProps) {
   const rows = tx.participants.map((p) => ({
     id: p.user.id,
     name: nameIn(tx, meId, p.user.id),
+    avatarName: p.user.name,
     amount: p.shareAmount,
     detail: hasItems ? itemsOf(p.user.id) : undefined,
   }));
@@ -308,7 +315,7 @@ function ItemsSheet({ open, onClose, tx, meId }: SheetProps) {
                     const n = nameIn(tx, meId, u);
                     return (
                       <span key={u} className="flex items-center gap-1 h-6 pl-0.5 pr-2 rounded-full bg-[rgb(31_31_31/0.05)]">
-                        <PersonAvatar name={n} size={20} />
+                        <PersonAvatar name={realNameIn(tx, u)} size={20} />
                         <span className="text-[11px] font-bold">{n}</span>
                       </span>
                     );
