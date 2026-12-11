@@ -1,4 +1,5 @@
 import { getDb, schema } from "@/lib/db";
+import { publicUserColumns } from "@/lib/db/public-user";
 import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { v4 as uuid } from "uuid";
@@ -71,7 +72,7 @@ export async function getInvitePreview(token: string, viewerId: string): Promise
 
   const group = (await db.select().from(schema.groups).where(eq(schema.groups.id, invite.groupId)))[0];
   if (!group) return null;
-  const creator = (await db.select().from(schema.users).where(eq(schema.users.id, invite.createdByUserId)))[0];
+  const creator = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, invite.createdByUserId)))[0];
   const memberIds = await getGroupMemberIds(invite.groupId);
   const members = memberIds.length
     ? await db.select({ name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, memberIds))

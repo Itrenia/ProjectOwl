@@ -1,11 +1,11 @@
 import { getDb, schema } from "@/lib/db";
-import { eq, and, inArray, desc, asc, getTableColumns } from "drizzle-orm";
+import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
+import { eq, and, inArray, desc, asc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
 import { logActivity } from "./activities";
 import { computeNetBalances, minimizeTransfers, pairwiseFor, type SimpleTransaction, type Transfer } from "@/lib/simplify";
 import type { ServerTimer } from "@/lib/server-timing";
-import type { User } from "./users";
 
 export type Group = typeof schema.groups.$inferSelect;
 
@@ -13,7 +13,7 @@ export type Group = typeof schema.groups.$inferSelect;
 export const GROUP_COLORS = ["#f87171", "#60a5fa", "#fbbf24", "#34d399", "#a78bfa", "#f472b6"];
 
 export interface GroupSummary extends Group {
-  members: User[];
+  members: PublicUser[];
   /** Current user's net position inside this group (positive = owed money). */
   yourNet: number;
   transactionCount: number;
@@ -26,16 +26,16 @@ export interface GroupSummary extends Group {
 }
 
 export interface MemberBalance {
-  user: User;
+  user: PublicUser;
   /** Positive = gets back money, negative = owes money. */
   net: number;
 }
 
 export interface GroupDetail extends Group {
-  members: User[];
+  members: PublicUser[];
   memberBalances: MemberBalance[];
   /** Pairwise nets vs. the current user (positive = they owe you). */
-  yourPairwise: { user: User; amount: number }[];
+  yourPairwise: { user: PublicUser; amount: number }[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -59,9 +59,9 @@ export async function areGroupMembers(groupId: string, userIds: string[]): Promi
   return userIds.every((id) => members.has(id));
 }
 
-async function getMembers(groupId: string): Promise<User[]> {
+async function getMembers(groupId: string): Promise<PublicUser[]> {
   return getDb()
-    .select(getTableColumns(schema.users))
+    .select(publicUserColumns)
     .from(schema.users)
     .innerJoin(schema.groupMembers, eq(schema.groupMembers.userId, schema.users.id))
     .where(eq(schema.groupMembers.groupId, groupId));
@@ -140,7 +140,7 @@ async function getPaidSettlements(groupId: string): Promise<PaidSettlement[]> {
  * (members, transactions, settlements) trio once, in parallel, and reuse it.
  */
 function computeMemberNets(
-  members: User[],
+  members: PublicUser[],
   txs: SimpleTransaction[],
   settlements: PaidSettlement[]
 ): MemberBalance[] {
@@ -192,7 +192,7 @@ const downBadFromNets = (nets: MemberBalance[]) =>
   nets.filter((b) => b.net < -0.005).sort((a, b) => a.net - b.net);
 
 /** Transfer plan from already-computed nets (pure). */
-function planFromNets(members: User[], nets: MemberBalance[]): (Transfer & { fromUser: User; toUser: User })[] {
+function planFromNets(members: PublicUser[], nets: MemberBalance[]): (Transfer & { fromUser: PublicUser; toUser: PublicUser })[] {
   const transfers = minimizeTransfers(nets.map((b) => ({ userId: b.user.id, amount: b.net })));
   const byId = new Map(members.map((m) => [m.id, m]));
   return transfers
@@ -201,7 +201,7 @@ function planFromNets(members: User[], nets: MemberBalance[]): (Transfer & { fro
 }
 
 /** Minimum-transfer settlement plan within one group (settlements included). */
-export async function getGroupTransferPlan(groupId: string): Promise<(Transfer & { fromUser: User; toUser: User })[]> {
+export async function getGroupTransferPlan(groupId: string): Promise<(Transfer & { fromUser: PublicUser; toUser: PublicUser })[]> {
   const { members, txs, settlements } = await getGroupLedger(groupId);
   return planFromNets(members, computeMemberNets(members, txs, settlements));
 }
@@ -241,7 +241,7 @@ export async function getGroupsForUser(userId: string): Promise<GroupSummary[]> 
 }
 
 export interface GroupPage extends GroupDetail {
-  transferPlan: (Transfer & { fromUser: User; toUser: User })[];
+  transferPlan: (Transfer & { fromUser: PublicUser; toUser: PublicUser })[];
   /** Members who owe the most in this group, biggest debtor first. */
   downBadRanking: MemberBalance[];
 }
@@ -338,7 +338,7 @@ export async function createGroup(name: string, createdByUserId: string, memberI
 }
 
 /** Add users to a group (already-present members are skipped). */
-export async function addGroupMembers(groupId: string, userIds: string[], actorId: string): Promise<User[]> {
+export async function addGroupMembers(groupId: string, userIds: string[], actorId: string): Promise<PublicUser[]> {
   const db = getDb();
   const existing = new Set(await getGroupMemberIds(groupId));
   const toAdd = [...new Set(userIds)].filter((id) => !existing.has(id));

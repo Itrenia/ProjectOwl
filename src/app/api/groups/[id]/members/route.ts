@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { addGroupMembers, areGroupMembers, getGroupMemberIds, removeGroupMember } from "@/lib/actions/groups";
+import { addGroupMembers, areGroupMembers, removeGroupMember } from "@/lib/actions/groups";
 import { getDb, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
-import { getUserByEmail } from "@/lib/actions/users";
 import { getCurrentUser } from "@/lib/auth";
+import { isStringArray, mayAddMembers } from "@/lib/auth/member-guard";
 import { unauthorized, forbidden } from "@/lib/auth/guard";
-import { CODES, ERROR_MESSAGES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
+import { CODES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 
 // Backstop: a stalled query must surface as our error, not a 300s platform 504.
 // Normal responses are well under a second; this only ever fires on a stall.
@@ -13,10 +13,11 @@ export const maxDuration = 20;
 
 /**
  * POST /api/groups/[id]/members
- * Add users to a group. Body: { email: string } (exact-match lookup — the
- * only way to reference users you can't already see) or { userIds: string[] }
- * (internal/dev use). The signed-in user is the actor and must already be a
- * member; any client-sent actorId is ignored.
+ * Add users to a group. Body: { userIds: string[] }. The signed-in user must
+ * already be a member, and may only add people they are connected to (friends
+ * or groupmates). Anyone else joins through an invite link, which is their own
+ * consent. There is deliberately no lookup by email: it let any member probe
+ * which addresses have accounts and pull strangers into a group.
  */
 export async function POST(
   request: NextRequest,
@@ -27,35 +28,22 @@ export async function POST(
     if (!me) return unauthorized();
 
     const { id } = await params;
-    const body: { userIds?: string[]; email?: string } = await request.json();
+    const body: { userIds?: unknown } = await request.json();
 
     if (!(await areGroupMembers(id, [me.id]))) {
       return forbidden();
     }
 
-    let userIds = body.userIds ?? [];
-    if (body.email !== undefined) {
-      const user = await getUserByEmail(body.email);
-      if (!user) {
-        return NextResponse.json<ApiErrorResponse>(
-          apiError(ERROR_MESSAGES.EMAIL_NOT_FOUND, CODES.EMAIL_NOT_FOUND),
-          { status: 404 }
-        );
-      }
-      if ((await getGroupMemberIds(id)).includes(user.id)) {
-        return NextResponse.json<ApiErrorResponse>(
-          apiError(ERROR_MESSAGES.ALREADY_MEMBER, CODES.ALREADY_MEMBER),
-          { status: 409 }
-        );
-      }
-      userIds = [...userIds, user.id];
-    }
-
-    if (userIds.length === 0) {
+    const userIds = body.userIds;
+    if (!isStringArray(userIds) || userIds.length === 0) {
       return NextResponse.json<ApiErrorResponse>(
-        apiError("email or userIds is required", CODES.MISSING_FIELDS),
+        apiError("userIds is required", CODES.MISSING_FIELDS),
         { status: 400 }
       );
+    }
+
+    if (!(await mayAddMembers(me.id, userIds))) {
+      return forbidden();
     }
 
     const members = await addGroupMembers(id, userIds, me.id);

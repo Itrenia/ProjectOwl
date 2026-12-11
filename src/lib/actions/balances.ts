@@ -1,4 +1,5 @@
 import { getDb, schema, type Db } from "@/lib/db";
+import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, and, inArray } from "drizzle-orm";
 import { getGroupMemberIds } from "./groups";
 import { pairwiseFor } from "@/lib/simplify";
@@ -7,9 +8,9 @@ export interface BalanceSummary {
   netBalance: number;
   totalOwed: number; // total others owe you
   totalOwe: number; // total you owe others
-  topDebtor: { user: typeof schema.users.$inferSelect; amount: number } | null;
-  topCreditor: { user: typeof schema.users.$inferSelect; amount: number } | null;
-  perPerson: { user: typeof schema.users.$inferSelect; amount: number }[]; // positive = they owe you
+  topDebtor: { user: PublicUser; amount: number } | null;
+  topCreditor: { user: PublicUser; amount: number } | null;
+  perPerson: { user: PublicUser; amount: number }[]; // positive = they owe you
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -129,7 +130,7 @@ export async function getBalance(
 
   const counterpartyIds = [...net.keys()];
   const counterparties = counterpartyIds.length > 0
-    ? await db.select().from(schema.users).where(inArray(schema.users.id, counterpartyIds))
+    ? await db.select(publicUserColumns).from(schema.users).where(inArray(schema.users.id, counterpartyIds))
     : [];
   const usersById = new Map(counterparties.map((u) => [u.id, u]));
 
