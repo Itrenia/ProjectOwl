@@ -765,10 +765,13 @@ main {
 
 /* Page slider container styles */
 .page-slider-container main {
-  height: 100%;
-  /* No min-height here: the pane is already shorter than the viewport (it
-     clears the status bar and the nav island), so forcing a min-height of
-     100vh made every page rubber-scroll even when its content fit (#67). */
+  /* Grow with the content. A fixed height: 100% let long pages overflow
+     <main>, and the pane's nav-clearance padding then sat after main's box
+     instead of after the content, so the last rows stayed under the nav.
+     min-height is 100% of the pane (not 100vh), so short pages still don't
+     rubber-scroll (#67). */
+  height: auto;
+  min-height: 100%;
 }
 
 .page-slider-container {
