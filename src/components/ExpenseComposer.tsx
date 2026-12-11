@@ -107,7 +107,8 @@ export default function ExpenseComposer({
 
   const group = groups.find((g) => g.id === groupId);
   const members = useMemo(() => group?.members ?? editing?.participants.map((p) => p.user) ?? [], [group, editing]);
-  const nameOf = (id: string) => (id === user?.id ? "You" : members.find((m) => m.id === id)?.name ?? "Someone");
+  const realName = (id: string) => members.find((m) => m.id === id)?.name ?? (id === user?.id ? user.name : "Someone");
+  const nameOf = (id: string) => (id === user?.id ? "You" : realName(id));
 
   // ── Resolved money ──────────────────────────────────────────────
   const shares = useMemo<Record<string, number>>(() => {
@@ -364,6 +365,7 @@ export default function ExpenseComposer({
       <div className="mt-6">
         <PaidSplitCard
           payerName={nameOf(primaryPayer || user.id)}
+          payerAvatarName={realName(primaryPayer || user.id)}
           payerCount={payerIds.length}
           onPayer={groupId ? () => setSheet("payer") : undefined}
           splitLabel={splitLabel}
@@ -371,7 +373,7 @@ export default function ExpenseComposer({
           splitHint={ai ? "Tap to edit" : undefined}
           splitWarn={gapKind === "split"}
           splitNeeded={!hasSplit}
-          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map(nameOf)}
+          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map((id) => ({ label: nameOf(id), name: realName(id) }))}
           lockedHint={groupId ? undefined : "Pick a group first to choose who paid and who's splitting"}
           onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
         />
