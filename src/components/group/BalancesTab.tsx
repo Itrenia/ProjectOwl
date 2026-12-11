@@ -26,7 +26,7 @@ export default function BalancesTab({ group, meId, onSettle }: { group: GroupPag
     return (
       <li key={m.user.id} className="ds-card !rounded-[18px] p-2">
         <button type="button" onClick={() => setOpen(isOpen ? null : m.user.id)} aria-expanded={isOpen} className="w-full flex items-center gap-3 p-1.5 text-left">
-          <PersonAvatar name={name(m.user)} size={40} tone={undefined} />
+          <PersonAvatar name={m.user.name} size={40} />
           <span className="flex-1 min-w-0">
             <span className="block text-[15px] font-bold">{name(m.user)}</span>
             <span className="block text-[11px] text-[var(--ds-muted)]">
