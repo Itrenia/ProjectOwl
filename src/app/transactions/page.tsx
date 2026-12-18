@@ -121,7 +121,7 @@ function TransactionsView() {
                 </button>
               </span>
             ))}
-            <button type="button" aria-label="Add a person" onClick={() => setPicking(true)} className="w-[34px] h-[34px] rounded-full border border-dashed border-[rgb(31_31_31/0.35)] flex items-center justify-center">
+            <button type="button" aria-label="Choose people" onClick={() => setPicking(true)} className="w-[34px] h-[34px] rounded-full border border-dashed border-[rgb(31_31_31/0.35)] flex items-center justify-center">
               <PlusIcon size={15} />
             </button>
           </div>
@@ -156,9 +156,9 @@ function TransactionsView() {
         open={picking}
         onClose={() => setPicking(false)}
         people={everyone}
-        exclude={involving}
+        initial={involving}
         onDone={(ids) => {
-          setInvolving((s) => [...s, ...ids.filter((id) => !s.includes(id))]);
+          setInvolving(ids);
           setPicking(false);
         }}
       />

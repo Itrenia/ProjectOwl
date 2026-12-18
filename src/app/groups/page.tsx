@@ -8,6 +8,7 @@ import type { GroupSummary } from "@/lib/actions/groups";
 import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
 import { ErrorNote, GroupAvatar, PersonAvatar, Sheet, Spinner, groupTone, signedUsd, toneClass } from "@/components/ui/kit";
 import { CheckIcon, ChevronDown, ChevronUp, CloseIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
+import SelectAllButton from "@/components/ui/SelectAllButton";
 import MemberPickerSheet, { type Person } from "@/components/MemberPickerSheet";
 
 /**
@@ -150,6 +151,7 @@ function NewGroupSheet({
   };
 
   const toggle = (id: string) => setMembers((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
+  const quickAdd = people.slice(0, 4);
   const byId = (id: string) => people.find((p) => p.id === id);
 
   const create = async () => {
@@ -197,9 +199,12 @@ function NewGroupSheet({
 
         {people.length > 0 && (
           <>
-            <p className="text-[11px] text-[var(--ds-muted)] mb-2">Quick add</p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-[11px] text-[var(--ds-muted)]">Quick add</p>
+              <SelectAllButton ids={quickAdd.map((p) => p.id)} selected={members} onChange={setMembers} />
+            </div>
             <div className="grid grid-cols-4 gap-2 mb-5">
-              {people.slice(0, 4).map((p) => {
+              {quickAdd.map((p) => {
                 const on = members.includes(p.id);
                 return (
                   <button key={p.id} type="button" onClick={() => toggle(p.id)} className="flex flex-col items-center gap-1.5" aria-pressed={on}>

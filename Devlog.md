@@ -1,5 +1,23 @@
 # ProjectOwl — Devlog
 
+## 2026-12-18 — Select all / Unselect all on every people picker
+
+### Done
+- Shared `src/components/ui/SelectAllButton.tsx`, used by Split with (Even and
+  Custom), Paid by → Multiple People, New Group's Quick add, and the member
+  picker sheet (New Group, group Settings, Transactions → Involving).
+- It only changes the people on screen: with a search typed, picks hidden by
+  the search are kept.
+- Transactions → Involving now opens the picker with the current people
+  ticked, so they can be unticked there. It used to hide them.
+
+### Fixed
+- The member picker couldn't confirm an empty list, so unticking everyone in
+  New Group was impossible to save. When it opens with people ticked, its
+  button is now "Done" and always enabled.
+- Custom split: unticking everyone forgets typed figures, so re-ticking starts
+  from an even split instead of stale amounts.
+
 ## 2026-12-11 — Avatars use your real name; Activity no longer hides its last rows
 
 ### Fixed
