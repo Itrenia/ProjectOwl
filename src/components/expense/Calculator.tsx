@@ -25,7 +25,8 @@ function initialExpr(value: number) {
 /**
  * The design's calculator popup: an amount you can build up as a sum
  * ("9+52+63" for three dishes), C clears the current term, ⌫ deletes a digit,
- * Clear wipes everything. `unit` "%" shows a percent instead of dollars.
+ * Clear wipes everything, Done (bottom right) confirms. `unit` "%" shows a
+ * percent instead of dollars.
  */
 export default function Calculator({
   open,
@@ -81,12 +82,7 @@ export default function Calculator({
     <div className="fixed inset-0 z-[80] flex items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
       <div className="ds-backdrop" onClick={onClose} />
       <div className="relative w-[calc(100vw-50px)] max-w-[340px] rounded-[28px] bg-[var(--ds-sheet)] p-5 animate-fade-in">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-[16px] font-bold">{title}</h2>
-          <button type="button" onClick={() => onDone(result)} className="ds-btn ds-btn-dark-sm !h-9 !px-5 !text-[13px]">
-            Done
-          </button>
-        </div>
+        <h2 className="text-[16px] font-bold mb-4">{title}</h2>
         <div className="rounded-[20px] bg-[#EBDBD3] px-5 py-4 mb-4 text-right text-[#1f1f1f] min-h-[108px] flex flex-col justify-center">
           <p className="text-[34px] font-bold leading-tight break-all tabular">
             {expr === "" ? <span className="opacity-40">0</span> : expr}
@@ -109,7 +105,9 @@ export default function Calculator({
           {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
           {key("0", () => press("0"))}
           {key(".", () => press("."))}
-          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]", "col-span-2")}
+          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
+          {/* Done sits bottom right, under the thumb. */}
+          {key("Done", () => onDone(result), "bg-[#2f6b4f] text-white !text-[15px]")}
         </div>
       </div>
     </div>,

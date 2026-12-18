@@ -1,5 +1,12 @@
 # ProjectOwl — Devlog
 
+## 2026-12-18 — Calculator: Done moved to the bottom right
+
+### Done
+- The amount calculator's Done button left the header and is now the bottom
+  right key (green), next to Clear, so it's under the thumb. Clear shrank
+  from two columns to one to make room.
+
 ## 2026-12-18 — Select all / Unselect all on every people picker
 
 ### Done
