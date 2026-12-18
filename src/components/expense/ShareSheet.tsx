@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckIcon } from "../ui/icons";
 import { PersonAvatar, Sheet, usd } from "../ui/kit";
+import SelectAllButton from "../ui/SelectAllButton";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -114,11 +115,17 @@ export default function ShareSheet({
     return Object.fromEntries(ids.map((id) => [id, u === "percent" ? (total ? round2((even[id] / total) * 100).toString() : "") : even[id].toFixed(2)]));
   };
 
+  const select = (next: string[]) => {
+    setSelected(next);
+    // With nobody left there are no typed figures to protect: start over evenly.
+    const keepTyped = typed && next.length > 0;
+    setTyped(keepTyped);
+    if (mode === "custom" && !keepTyped) setRaw(evenRaw(next));
+  };
+
   const toggle = (id: string) => {
     if (mode === "simple" && kind === "payer") return setSelected([id]);
-    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
-    setSelected(next);
-    if (mode === "custom" && !typed) setRaw(evenRaw(next));
+    select(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   };
 
   const switchMode = (next: "simple" | "custom") => {
@@ -148,6 +155,7 @@ export default function ShareSheet({
     setUnit(next);
   };
 
+  const multi = !(mode === "simple" && kind === "payer");
   const tabs = kind === "payer" ? ["Single Person", "Multiple People"] : ["Even Split", "Custom Split"];
 
   return (
@@ -187,16 +195,23 @@ export default function ShareSheet({
         )}
       </div>
 
+      {multi && (
+        <div className="flex items-center justify-between mb-2">
+          <p className="text-[12px] text-[var(--ds-muted)]">
+            {selected.length} of {people.length} selected
+          </p>
+          <SelectAllButton ids={people.map((m) => m.id)} selected={selected} onChange={select} />
+        </div>
+      )}
       <ul className="-mx-1.5 space-y-2">
         {people.map((m) => {
           const on = selected.includes(m.id);
-          const showBox = !(mode === "simple" && kind === "payer");
           return (
             <li
               key={m.id}
               className={`flex items-center gap-3 px-3 h-[60px] rounded-[16px] border ${on ? "ds-row-selected border-[rgb(31_31_31/0.06)]" : "bg-white/70 border-[rgb(31_31_31/0.08)]"}`}
             >
-              {showBox && (
+              {multi && (
                 <button type="button" onClick={() => toggle(m.id)} aria-pressed={on} aria-label={`Include ${nameOf(m)}`} className="shrink-0">
                   <Box on={on} />
                 </button>
@@ -205,7 +220,7 @@ export default function ShareSheet({
                 <PersonAvatar name={m.name} size={38} />
                 <span className={`flex-1 truncate text-[14px] ${on ? "font-bold" : ""}`}>{nameOf(m)}</span>
               </button>
-              {!showBox && on && <Box on />}
+              {!multi && on && <Box on />}
               {mode === "simple" && kind === "split" && on && (
                 <span className="text-[15px] font-bold tabular">{usd(values[m.id] ?? 0)}</span>
               )}
