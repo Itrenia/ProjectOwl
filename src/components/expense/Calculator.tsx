@@ -6,7 +6,7 @@ import { BackspaceIcon } from "../ui/icons";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** "9+52+63" → 124. Empty or trailing "+" terms count as 0. */
+/** "9+52+-3" → 58. Empty, trailing "+" or bare "-" terms count as 0. */
 export function evaluateSum(expr: string): number {
   return round2(
     expr
@@ -24,9 +24,10 @@ function initialExpr(value: number) {
 
 /**
  * The design's calculator popup: an amount you can build up as a sum
- * ("9+52+63" for three dishes), C clears the current term, ⌫ deletes a digit,
- * Clear wipes everything, Done (bottom right) confirms. `unit` "%" shows a
- * percent instead of dollars.
+ * ("9+52+63" for three dishes), +/- flips the sign of the current term (to
+ * take off a discount), ⌫ deletes a digit, Clear wipes everything, Done
+ * (bottom right) confirms; a negative total is saved as 0. `unit` "%" shows
+ * a percent instead of dollars.
  */
 export default function Calculator({
   open,
@@ -55,22 +56,23 @@ export default function Calculator({
     setExpr((e) => {
       const term = e.split("+").pop() ?? "";
       if (k === "+") return e === "" || e.endsWith("+") ? e : e + "+";
-      if (k === ".") return term.includes(".") ? e : e + (term === "" ? "0." : ".");
+      if (k === ".") return term.includes(".") ? e : e + (term === "" || term === "-" ? "0." : ".");
       // At most two decimals per term.
       if (/\.\d\d$/.test(term)) return e;
-      if (term === "0" && k !== ".") return e.slice(0, -1) + k;
+      if ((term === "0" || term === "-0") && k !== ".") return e.slice(0, -1) + k;
       return e + k;
     });
   };
   const back = () => setExpr((e) => e.slice(0, -1));
-  const clearTerm = () =>
+  const flipSign = () =>
     setExpr((e) => {
-      const i = e.lastIndexOf("+");
-      return i === -1 ? "" : e.slice(0, i + 1);
+      const i = e.lastIndexOf("+") + 1;
+      const term = e.slice(i);
+      return e.slice(0, i) + (term.startsWith("-") ? term.slice(1) : "-" + term);
     });
 
   const result = evaluateSum(expr);
-  const showSum = expr.includes("+");
+  const showSum = expr.includes("+") || expr.startsWith("-");
 
   const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "") => (
     <button type="button" onClick={onClick} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
@@ -85,7 +87,7 @@ export default function Calculator({
         <h2 className="text-[16px] font-bold mb-4">{title}</h2>
         <div className="rounded-[20px] bg-[#EBDBD3] px-5 py-4 mb-4 text-right text-[#1f1f1f] min-h-[108px] flex flex-col justify-center">
           <p className="text-[34px] font-bold leading-tight break-all tabular">
-            {expr === "" ? <span className="opacity-40">0</span> : expr}
+            {expr === "" ? <span className="opacity-40">0</span> : expr.replace(/\+-/g, "−").replace(/^-/, "−")}
             {unit === "%" && expr !== "" && "%"}
           </p>
           {showSum && <p className="text-[13px] opacity-70 mt-1 tabular">= {result.toFixed(2)}</p>}
@@ -94,7 +96,7 @@ export default function Calculator({
           {key("7", () => press("7"))}
           {key("8", () => press("8"))}
           {key("9", () => press("9"))}
-          {key("C", clearTerm, "bg-[#9E3B32] text-white")}
+          {key("+/−", flipSign, "bg-[#1f1f1f] text-white")}
           {key("4", () => press("4"))}
           {key("5", () => press("5"))}
           {key("6", () => press("6"))}
@@ -103,11 +105,11 @@ export default function Calculator({
           {key("2", () => press("2"))}
           {key("3", () => press("3"))}
           {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
+          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
           {key("0", () => press("0"))}
           {key(".", () => press("."))}
-          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
           {/* Done sits bottom right, under the thumb. */}
-          {key("Done", () => onDone(result), "bg-[#2f6b4f] text-white !text-[15px]")}
+          {key("Done", () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white !text-[15px]")}
         </div>
       </div>
     </div>,
