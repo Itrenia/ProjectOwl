@@ -1,12 +1,12 @@
 # ProjectOwl — Devlog
 
-## 2026-12-18 — Calculator: +/- key, Clear moved left of 0
+## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done
-- New +/- key flips the sign of the current term, so a discount can be
-  taken off a sum ("63+-5" shows as "63−5" = 58). It takes C's old spot;
-  C (clear the current term) is gone since ⌫ and Clear cover it.
-- Bottom row is now Clear · 0 · . · Done, all keys the same size.
+- New +/- key left of 0 flips the sign of the current term, so a discount
+  can be taken off a sum ("63+-5" shows as "63−5" = 58).
+- Bottom key row is +/- · 0 · . · Clear (all the same size); Done moved
+  below it as a full-width bar so it's still under the thumb. C stays.
 - A negative total is saved as 0.
 
 ## 2026-12-18 — Calculator: Done moved to the bottom right

@@ -24,9 +24,9 @@ function initialExpr(value: number) {
 
 /**
  * The design's calculator popup: an amount you can build up as a sum
- * ("9+52+63" for three dishes), +/- flips the sign of the current term (to
+ * ("9+52+63" for three dishes), C clears the current term, +/- flips the sign of the current term (to
  * take off a discount), ⌫ deletes a digit, Clear wipes everything, Done
- * (bottom right) confirms; a negative total is saved as 0. `unit` "%" shows
+ * (full-width bottom row) confirms; a negative total is saved as 0. `unit` "%" shows
  * a percent instead of dollars.
  */
 export default function Calculator({
@@ -64,6 +64,11 @@ export default function Calculator({
     });
   };
   const back = () => setExpr((e) => e.slice(0, -1));
+  const clearTerm = () =>
+    setExpr((e) => {
+      const i = e.lastIndexOf("+");
+      return i === -1 ? "" : e.slice(0, i + 1);
+    });
   const flipSign = () =>
     setExpr((e) => {
       const i = e.lastIndexOf("+") + 1;
@@ -96,7 +101,7 @@ export default function Calculator({
           {key("7", () => press("7"))}
           {key("8", () => press("8"))}
           {key("9", () => press("9"))}
-          {key("+/−", flipSign, "bg-[#1f1f1f] text-white")}
+          {key("C", clearTerm, "bg-[#9E3B32] text-white")}
           {key("4", () => press("4"))}
           {key("5", () => press("5"))}
           {key("6", () => press("6"))}
@@ -105,11 +110,12 @@ export default function Calculator({
           {key("2", () => press("2"))}
           {key("3", () => press("3"))}
           {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
-          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
+          {key("+/−", flipSign)}
           {key("0", () => press("0"))}
           {key(".", () => press("."))}
-          {/* Done sits bottom right, under the thumb. */}
-          {key("Done", () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white !text-[15px]")}
+          {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
+          {/* Done spans the bottom, under the thumb. */}
+          {key("Done", () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white !text-[17px]", "col-span-4")}
         </div>
       </div>
     </div>,
