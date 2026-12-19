@@ -1,5 +1,12 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — "View Group Expenses" under the Down Bad Leaderboard
+
+### Done
+- Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
+  opens the leaderboard's selected group on its Expenses tab, instead of
+  Groups → pick group (#72). Hidden when there are no active groups.
+
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done
