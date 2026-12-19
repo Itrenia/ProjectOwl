@@ -7,12 +7,14 @@
   bottom, with 0 on the bottom row, matching Splitwise (which uses the
   phone's own number pad). Only the digit rows swapped; C, backspace, +,
   +/-, ., Clear and the full-width Done keep their places (#121).
+
 ## 2026-12-19 — "View Group Expenses" under the Down Bad Leaderboard
 
 ### Done
 - Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
   opens the leaderboard's selected group on its Expenses tab, instead of
   Groups → pick group (#72). Hidden when there are no active groups.
+
 ## 2026-12-19 — X and check icons instead of Cancel / Done text (#73)
 
 ### Done
@@ -25,6 +27,7 @@
 - Icon-only buttons keep "Cancel" / "Done" as their aria-label.
 - Left as text: confirm popups (Cancel + action pair) and the camera
   screen's Cancel / Take again / Next row.
+
 ## 2026-12-19 — Bottom nav: icons only, round active indicator
 
 ### Done
@@ -35,6 +38,7 @@
 - The active tab sits on a 48px round Penna dot instead of a rounded
   rectangle filling the tab, and its icon strokes slightly heavier.
   Bar size and `--nav-clearance` are unchanged.
+
 ## 2026-12-19 — Page scroll bar hidden (#124)
 
 ### Done
@@ -49,6 +53,7 @@
 - Always hidden, not a Settings toggle: the app is phone-first, where the bar
   is already an overlay, and a toggle would be a setting nobody needs.
   Inner scrollers (sheets, lists) keep their bars.
+
 ## 2026-12-19 — New expenses split evenly across the group by default
 
 ### Done
@@ -57,6 +62,7 @@
   Splitwise. Changing group re-defaults to the new group's members.
 - The split chip reads "Split evenly (N)" with a "Tap to change" line and a
   chevron, so it's clearer that it opens the picker.
+
 ## 2026-12-19 — Divider between swiped pages
 
 ### Fixed
@@ -847,6 +853,7 @@ security 35/35 throughout.
   `getActivitiesForUser` doesn't return it, so "you lent $X" would need a
   backend change.
 - Not exercised on hardware beyond the reports that prompted these fixes.
+
 ## 2026-08-14 — A stale socket on the only DB connection hung every request
 
 Reported as production hanging "once in a while", then recovering on its own.
@@ -1168,6 +1175,7 @@ the parameter is a pure cache-buster and safe to normalise away.
   passed because its fixtures used bare chunk paths, which production never
   serves. The new `deployment-stamp` case appends `?dpl` the way Vercel does
   and fails (`TypeError: Failed to fetch`) against the previous worker.
+
 ## 2026-08-14 — The receipt scan could hang forever
 
 Reported as scans being very slow or unresponsive after a new build. Not
@@ -1228,6 +1236,7 @@ caching — `/api/receipts/extract` is a POST, and the service worker returns on
 - Not verified here: the downscale itself needs a real browser (canvas +
   `createImageBitmap`), and EXIF rotation needs a phone photo. Worth one pass
   on a real device before trusting it.
+
 ## 2026-08-14 — A deploy could blank the app for open tabs
 
 Reported as `TypeError: Failed to fetch at cacheFirst (/sw.js:116:26)` after a
@@ -2388,6 +2397,7 @@ and the tests exercise the *same* code path — the same pattern as
 ### Verification
 - `tsc --noEmit` clean; `test:security` 26/26, `test:simplify` 10/10,
   `test:allocation` 10/10, `test:settlement` 8/8.
+
 ## 2026-07-19 — Payments: transactions of type "payment" (branch: payment)
 
 ### Done
