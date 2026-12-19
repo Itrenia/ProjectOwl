@@ -95,7 +95,7 @@ export default function MemberPickerSheet({
                 <span className={`flex-1 text-left text-[14px] ${on ? "font-bold" : ""}`}>{p.name}</span>
                 <span
                   className="w-6 h-6 rounded-[6px] flex items-center justify-center"
-                  style={on ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)" } : { border: "1.5px solid var(--ds-field-stroke)", background: "#fff" }}
+                  style={on ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)" } : { border: "1.5px solid var(--ds-disabled)", background: "var(--ds-field)" }}
                 >
                   {on && <CheckIcon size={15} strokeWidth={2.6} />}
                 </span>
