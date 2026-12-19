@@ -25,6 +25,16 @@
 - Icon-only buttons keep "Cancel" / "Done" as their aria-label.
 - Left as text: confirm popups (Cancel + action pair) and the camera
   screen's Cancel / Take again / Next row.
+## 2026-12-19 — Bottom nav: icons only, round active indicator
+
+### Done
+- `BottomNav` tabs dropped their text labels (and the "ADD" caption under
+  the raised + button); each tab is just its icon. Labels stay as
+  `aria-label`s so screen readers still announce Home / Groups / Activity /
+  Settings.
+- The active tab sits on a 48px round Penna dot instead of a rounded
+  rectangle filling the tab, and its icon strokes slightly heavier.
+  Bar size and `--nav-clearance` are unchanged.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
