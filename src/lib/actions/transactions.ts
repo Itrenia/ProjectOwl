@@ -11,7 +11,9 @@ export type Transaction = typeof schema.transactions.$inferSelect;
 export interface TransactionWithDetails extends Transaction {
   items: (typeof schema.transactionItems.$inferSelect)[];
   paidByUser: PublicUser | undefined;
-  participants: { user: PublicUser; shareAmount: number }[];
+  /** `shares` is set only when the expense was split by shares; it is
+   *  descriptive (for reopening the editor) — shareAmount drives balances. */
+  participants: { user: PublicUser; shareAmount: number; shares?: number }[];
   itemAssignments: (typeof schema.itemAssignments.$inferSelect & { userName: string })[];
   userShare: number; // current user's share
   groupName: string | null;
@@ -46,7 +48,8 @@ export interface CreateTransactionInput {
     quantity: number;
     price: number;
   }[];
-  participants: { userId: string; shareAmount: number }[];
+  /** `shares`: optional whole-number share count when split by shares. */
+  participants: { userId: string; shareAmount: number; shares?: number }[];
   /** Optional item-level assignments from receipt scanning.
    *  Each entry ties a user to a specific item and their share of that item's price. */
   itemAssignments?: {
@@ -130,6 +133,7 @@ async function writeTransactionRows(tx: DbTx, txId: string, input: CreateTransac
       transactionId: txId,
       userId: participant.userId,
       shareAmount: participant.shareAmount,
+      shares: participant.shares ?? null,
     });
   }
 }
@@ -237,7 +241,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
   const userShares = [];
   for (const p of participantRows) {
     const user = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, p.userId)))[0];
-    userShares.push({ user: user!, shareAmount: p.shareAmount });
+    userShares.push({ user: user!, shareAmount: p.shareAmount, ...(p.shares != null ? { shares: p.shares } : {}) });
   }
 
   // Load item-level assignments with user names
@@ -411,6 +415,7 @@ export async function getTransactions(params: {
       participants: participantRows.map((p) => ({
         user: usersById.get(p.userId)!,
         shareAmount: p.shareAmount,
+        ...(p.shares != null ? { shares: p.shares } : {}),
       })),
       itemAssignments: (assignmentsByTx.get(tx.id) ?? []).map(({ transactionId: _txId, ...a }) => ({
         ...a,

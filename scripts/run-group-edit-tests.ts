@@ -15,7 +15,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
-import { createTransaction, getTransaction, updateTransaction } from "../src/lib/actions/transactions";
+import { createTransaction, getTransaction, getTransactions, updateTransaction } from "../src/lib/actions/transactions";
 import { createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
 
 const db = drizzle(new PGlite(), { schema });
@@ -129,6 +129,37 @@ test("updateTransaction rewrites the split, keeps items, and logs an edit", asyn
   assert.equal(edits.length, 1);
   assert.equal(edits[0].transactionId, tx.id);
   assert.equal(await updateTransaction("tx-nope", { title: "x", totalAmount: 1, paidByUserId: A, groupId: g.id, transactionDate: today, participants: [{ userId: A, shareAmount: 1 }] }, A), false);
+});
+
+test("split-by-shares counts round-trip, and editing to a plain split clears them", async () => {
+  const g = await createGroup("Flat", A, [B]);
+  const tx = await createTransaction({
+    title: "Groceries",
+    totalAmount: 30,
+    paidByUserId: A,
+    groupId: g.id,
+    transactionDate: today,
+    participants: [{ userId: A, shareAmount: 20, shares: 2 }, { userId: B, shareAmount: 10, shares: 1 }],
+  });
+
+  const read = await getTransaction(tx.id);
+  assert.deepEqual(read?.participants.map((p) => [p.user.id, p.shareAmount, p.shares]).sort(), [[A, 20, 2], [B, 10, 1]]);
+  const listed = (await getTransactions({ userId: A, groupId: g.id })).find((t) => t.id === tx.id);
+  assert.deepEqual(listed?.participants.map((p) => [p.user.id, p.shares]).sort(), [[A, 2], [B, 1]]);
+  // Balances come from the dollar shares, not the counts.
+  assert.equal(await netOf(g.id, B), -10);
+
+  const ok = await updateTransaction(
+    tx.id,
+    { title: "Groceries", totalAmount: 30, paidByUserId: A, groupId: g.id, transactionDate: today, participants: [{ userId: A, shareAmount: 15 }, { userId: B, shareAmount: 15 }] },
+    A
+  );
+  assert.equal(ok, true);
+  const after = await getTransaction(tx.id);
+  assert.deepEqual(after?.participants.map((p) => [p.user.id, p.shareAmount]).sort(), [[A, 15], [B, 15]]);
+  assert.ok(after?.participants.every((p) => !("shares" in p)));
+  const rows = await db.select().from(schema.participants).where(eq(schema.participants.transactionId, tx.id));
+  assert.ok(rows.every((r) => r.shares === null));
 });
 
 test("invite preview lists member names (and nothing else about them)", async () => {

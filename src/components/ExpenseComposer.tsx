@@ -20,7 +20,7 @@ import { BackPill, CancelButton, usd } from "./ui/kit";
 import { LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
-import ShareSheet, { evenShares, type ShareResult } from "./expense/ShareSheet";
+import ShareSheet, { evenShares, sharesSplit, type ShareResult } from "./expense/ShareSheet";
 import ItreAIAssign, { type ItreAIResult } from "./expense/ItreAIAssign";
 import { ErrorScreen, LoadingScreen, ScanScreen } from "./expense/ItreAIScreens";
 import { AmountCard, FieldLabel, PaidSplitCard } from "./expense/parts";
@@ -113,7 +113,12 @@ export default function ExpenseComposer({
   // ── Resolved money ──────────────────────────────────────────────
   const shares = useMemo<Record<string, number>>(() => {
     if (ai) return ai.totals;
-    if (split) return split.mode === "simple" ? evenShares(split.selected, amount) : split.values;
+    if (split) {
+      if (split.mode === "simple") return evenShares(split.selected, amount);
+      // Shares follow the total, so changing the amount keeps the split whole.
+      if (split.unit === "shares" && split.shares) return sharesSplit(split.shares, amount);
+      return split.values;
+    }
     if (keptItems) return Object.fromEntries(keptItems.participants.map((p) => [p.user.id, p.shareAmount]));
     // Nothing picked yet: split evenly across the whole group (#81).
     return evenShares(members.map((m) => m.id), amount);
@@ -133,7 +138,7 @@ export default function ExpenseComposer({
 
   const splitLabel = !split
     ? hasSplit ? `Split evenly (${Object.keys(shares).length})` : "Split with…"
-    : split.mode === "simple" ? `Split evenly (${split.selected.length})` : "Custom split";
+    : split.mode === "simple" ? `Split evenly (${split.selected.length})` : split.unit === "shares" ? "Split by shares" : "Custom split";
   const payerIds = Object.keys(payers);
   const primaryPayer = payerIds.reduce((a, b) => ((payers[a] ?? 0) >= (payers[b] ?? 0) ? a : b), payerIds[0] ?? "");
 
@@ -238,7 +243,11 @@ export default function ExpenseComposer({
           payers: payerIds.length > 1 ? payerIds.map((id) => ({ userId: id, amountPaid: payers[id] })) : undefined,
           groupId,
           transactionDate: date,
-          participants: Object.entries(shares).map(([userId, shareAmount]) => ({ userId, shareAmount })),
+          participants: Object.entries(shares).map(([userId, shareAmount]) => ({
+            userId,
+            shareAmount,
+            ...(!ai && split?.mode === "custom" && split.unit === "shares" && split.shares ? { shares: split.shares[userId] } : {}),
+          })),
           items,
           itemAssignments,
         }),
@@ -474,6 +483,10 @@ function initialSplit(tx?: TransactionWithDetails): ShareResult | null {
   if (!tx || tx.items.length > 0) return null;
   const ids = tx.participants.map((p) => p.user.id);
   const values = Object.fromEntries(tx.participants.map((p) => [p.user.id, p.shareAmount]));
+  // Saved by shares: reopen in shares, even when the counts happen to be equal.
+  if (ids.length && tx.participants.every((p) => p.shares)) {
+    return { mode: "custom", selected: ids, values, unit: "shares", shares: Object.fromEntries(tx.participants.map((p) => [p.user.id, p.shares!])) };
+  }
   const even = evenShares(ids, tx.totalAmount);
   const isEven = ids.every((id) => Math.abs((even[id] ?? 0) - values[id]) < 0.011);
   return { mode: isEven ? "simple" : "custom", selected: ids, values };
