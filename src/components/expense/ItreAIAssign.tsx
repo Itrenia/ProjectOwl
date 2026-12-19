@@ -6,7 +6,7 @@ import { computeAllocation, unitKey, type AllocItem, type UnitState } from "@/li
 import { tapLight } from "@/lib/haptics";
 import GroupSelect, { type GroupOption } from "../ui/GroupSelect";
 import { CheckIcon, ChevronDown, ChevronUp, PencilIcon } from "../ui/icons";
-import { usd } from "../ui/kit";
+import { CancelButton, usd } from "../ui/kit";
 import Calculator from "./Calculator";
 import type { Member } from "./ShareSheet";
 
@@ -177,7 +177,7 @@ export default function ItreAIAssign({
       <div className="ds-page" style={{ paddingTop: "calc(var(--top-clearance) + 24px)", paddingBottom: "calc(24px + env(safe-area-inset-bottom, 0px))" }}>
         <div className="flex items-center justify-between mb-4">
           <h1 className="ds-title">ItreAI Expense</h1>
-          <button type="button" onClick={onCancel} className="ds-btn ds-btn-ghost !h-9 !text-[13px]">Cancel</button>
+          <CancelButton onClick={onCancel} />
         </div>
 
         {/* Group + who we're assigning for */}
@@ -407,8 +407,8 @@ export default function ItreAIAssign({
           )}
         </section>
 
-        <button type="button" onClick={done} disabled={!!blocker} className="ds-btn ds-btn-primary w-full">
-          {blocker ?? "Done"}
+        <button type="button" onClick={done} disabled={!!blocker} aria-label={blocker ?? "Done"} className="ds-btn ds-btn-primary w-full">
+          {blocker ?? <CheckIcon size={24} strokeWidth={2.4} />}
         </button>
       </div>
 

@@ -4,6 +4,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { ChevronLeft, CloseIcon } from "./icons";
 
+/** Round X button for a screen header: leaves the flow (iOS-style Cancel). */
+export function CancelButton({ onClick, label = "Cancel" }: { onClick: () => void; label?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="ds-btn ds-btn-ghost !w-10 !h-10 !p-0 !rounded-full shrink-0">
+      <CloseIcon size={18} strokeWidth={2.2} />
+    </button>
+  );
+}
+
 /* ── Money ───────────────────────────────────────────────────────── */
 
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

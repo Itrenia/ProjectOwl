@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { BackspaceIcon } from "../ui/icons";
+import { BackspaceIcon, CheckIcon } from "../ui/icons";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -79,8 +79,8 @@ export default function Calculator({
   const result = evaluateSum(expr);
   const showSum = expr.includes("+") || expr.startsWith("-");
 
-  const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "") => (
-    <button type="button" onClick={onClick} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
+  const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "", ariaLabel?: string) => (
+    <button type="button" onClick={onClick} aria-label={ariaLabel} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
       {label}
     </button>
   );
@@ -116,7 +116,7 @@ export default function Calculator({
           {key(".", () => press("."))}
           {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
           {/* Done spans the bottom, under the thumb. */}
-          {key("Done", () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white !text-[17px]", "col-span-4")}
+          {key(<CheckIcon size={26} strokeWidth={2.4} />, () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white", "col-span-4", "Done")}
         </div>
       </div>
     </div>,

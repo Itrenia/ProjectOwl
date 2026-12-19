@@ -16,7 +16,7 @@ import type { GroupSummary } from "@/lib/actions/groups";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
 import { isClosedGroup } from "@/lib/groups-view";
 import GroupSelect from "./ui/GroupSelect";
-import { BackPill, usd } from "./ui/kit";
+import { BackPill, CancelButton, usd } from "./ui/kit";
 import { LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
@@ -327,13 +327,13 @@ export default function ExpenseComposer({
       {finishing && (
         <div className="flex items-center justify-between mt-2">
           <BackPill label="Back to ItreAI Expense" onClick={() => setStage("assign")} />
-          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-9 !text-[13px] !w-[84px]">Cancel</button>
+          <CancelButton onClick={cancel} />
         </div>
       )}
       <div className={`flex items-center justify-between ${finishing ? "mt-3 mb-3" : "mt-6 mb-5"}`}>
         <h1 className="ds-title">{heading}</h1>
         {!finishing && (
-          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-10 !w-[124px] !text-[13px]">Cancel</button>
+          <CancelButton onClick={cancel} />
         )}
       </div>
 

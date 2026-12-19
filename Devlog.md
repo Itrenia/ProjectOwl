@@ -13,6 +13,18 @@
 - Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
   opens the leaderboard's selected group on its Expenses tab, instead of
   Groups → pick group (#72). Hidden when there are no active groups.
+## 2026-12-19 — X and check icons instead of Cancel / Done text (#73)
+
+### Done
+- Screen-header Cancel buttons (New Expense, ItreAI finish step, ItreAI
+  assign, Record Payment) are now a round X button: shared `CancelButton` in
+  `src/components/ui/kit.tsx`.
+- Done buttons show a check icon: calculator, Paid by / Split with sheet,
+  member picker (editing), ItreAI assign. ItreAI assign still shows its
+  blocker text ("Done (2 unclaimed)") while Done is locked.
+- Icon-only buttons keep "Cancel" / "Done" as their aria-label.
+- Left as text: confirm popups (Cancel + action pair) and the camera
+  screen's Cancel / Take again / Next row.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
