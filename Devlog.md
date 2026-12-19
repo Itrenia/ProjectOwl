@@ -11,6 +11,25 @@
   so Cream looks the same as before. The member picker checkbox had the
   same hardcoded white and now uses `--ds-field`.
 
+## 2026-12-19 — Hover effect on buttons
+
+### Done
+- On desktop, every clickable control (buttons, links, tabs, switches) fades
+  to 78% opacity on hover over 150ms. One rule in `globals.css` (base layer),
+  so new buttons get it for free; `.ds-btn` and the `.pressable*` classes
+  list `opacity` in their own transitions so it eases there too.
+- Not applied where a click does nothing: the current bottom-nav tab, a
+  selected tab or segment, disabled or `aria-disabled` controls and
+  `.ds-locked`. `.no-hover` opts an element out (used on the full-screen
+  camera placeholder in ItreAI).
+
+### Architecture decisions
+- Opacity, not a colour or brightness change: it reads the same on ink pills,
+  glass chips, bare text links and whole-row buttons in both themes. The
+  light-mode primary is near-black, so `brightness()` can't darken it.
+- Gated by `@media (hover: hover) and (pointer: fine)`: touch browsers leave
+  `:hover` stuck after a tap, so phones keep only the `:active` press.
+
 ## 2026-12-19 — Calculator: phone-style digit order
 
 ### Done

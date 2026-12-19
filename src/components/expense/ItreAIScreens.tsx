@@ -141,7 +141,7 @@ export function ScanScreen({ onCancel, onNext, sample = false }: { onCancel: () 
           <img src={photo.url} alt="Your receipt" className="absolute inset-0 w-full h-full object-contain bg-black" />
         )}
         {!live && !photo && (
-          <button type="button" onClick={shutter} className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
+          <button type="button" onClick={shutter} className="no-hover absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
             <CameraIcon size={64} strokeWidth={1.4} className="text-[#BAC8E0]" />
             <span className="text-[14px] font-bold">Camera preview</span>
             {sample && <span className="text-[11px] text-white/60">Demo: the shutter takes a sample receipt</span>}
