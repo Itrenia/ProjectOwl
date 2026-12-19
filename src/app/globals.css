@@ -398,6 +398,22 @@ body {
   scrollbar-width: none;
 }
 
+/* The page scrollers never show a scroll bar (#124). On desktop the bar sat
+   on the window's far right edge, away from the phone-width column. Wheel,
+   trackpad, keyboard and touch scrolling are unaffected. html is the
+   document scroller on pushed pages; .page-slide is each swipe tab's pane. */
+html,
+body,
+.page-slide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.page-slide::-webkit-scrollbar {
+  display: none;
+}
+
 /* Animations */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
@@ -792,6 +808,17 @@ main {
   overscroll-behavior: contain;
 }
 
+/* Divider between swiped pages (#75). Each page after the first draws a
+   hairline and a soft shadow just inside its left edge, so two pages
+   mid-swipe don't merge into one. Inset, so nothing spills onto the page
+   on screen at rest: the edge only comes into view while the track moves.
+   Box-shadow takes no layout space and stays put while the page scrolls. */
+.page-slide + .page-slide {
+  box-shadow:
+    inset 1px 0 0 var(--color-hairline),
+    inset 12px 0 12px -12px rgb(0 0 0 / 0.22);
+}
+
 
 /* Raining cash animation for UP GOOD state */
 .raining-cash {
@@ -1115,6 +1142,31 @@ body::before {
   opacity: 0.4;
   filter: grayscale(1);
   cursor: not-allowed;
+}
+
+/* Pointer cursor on everything clickable. Tailwind v4's preflight resets
+   buttons to the default arrow, so clickable things didn't look clickable on
+   desktop. Kept in the base layer so a component's own cursor-* utility (or
+   .ds-locked above, which is unlayered) still wins. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  [role="link"],
+  a[href],
+  summary,
+  select:not(:disabled),
+  label:has(> input:is([type="checkbox"], [type="radio"]):not(:disabled)),
+  input:is([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]):not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
 }
 
 .ds-btn {

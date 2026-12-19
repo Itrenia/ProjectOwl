@@ -14,7 +14,8 @@ import GroupSelect from "@/components/ui/GroupSelect";
  * Home: the balance overview (all groups, or one picked from "Group
  * Selected"), a way into Settle Up, and the Down Bad Leaderboard — who owes
  * the most in a chosen group. A leaderboard row opens Transactions filtered
- * to that person.
+ * to that person; "View Group Expenses" under it opens that group's
+ * Expenses tab.
  */
 export default function HomePage() {
   const router = useRouter();
@@ -138,6 +139,15 @@ export default function HomePage() {
                 );
               })}
             </ol>
+            {boardGroupId && (
+              <button
+                type="button"
+                onClick={() => router.push(`/groups/${boardGroupId}`)}
+                className="ds-btn ds-btn-pill w-full mt-3"
+              >
+                View Group Expenses
+              </button>
+            )}
           </>
         )}
       </section>

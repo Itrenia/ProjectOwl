@@ -60,8 +60,8 @@ export default function MemberPickerSheet({
       onClose={onClose}
       title="Add Members"
       footer={
-        <button type="button" disabled={busy || (count === 0 && !editing)} onClick={() => onDone(picked)} className="ds-btn ds-btn-primary w-full">
-          {editing ? "Done" : count === 0 ? "Add Members" : `Add ${count} Member${count === 1 ? "" : "s"}`}
+        <button type="button" disabled={busy || (count === 0 && !editing)} onClick={() => onDone(picked)} aria-label={editing ? "Done" : undefined} className="ds-btn ds-btn-primary w-full">
+          {editing ? <CheckIcon size={24} strokeWidth={2.4} /> : count === 0 ? "Add Members" : `Add ${count} Member${count === 1 ? "" : "s"}`}
         </button>
       }
     >

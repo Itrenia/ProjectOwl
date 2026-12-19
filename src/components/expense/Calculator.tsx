@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { BackspaceIcon } from "../ui/icons";
+import { BackspaceIcon, CheckIcon } from "../ui/icons";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -79,8 +79,8 @@ export default function Calculator({
   const result = evaluateSum(expr);
   const showSum = expr.includes("+") || expr.startsWith("-");
 
-  const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "") => (
-    <button type="button" onClick={onClick} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
+  const key = (label: React.ReactNode, onClick: () => void, style = "bg-white text-[#1f1f1f] border border-[rgb(31_31_31/0.12)]", extra = "", ariaLabel?: string) => (
+    <button type="button" onClick={onClick} aria-label={ariaLabel} className={`ds-btn h-[60px] rounded-[16px] text-[20px] ${style} ${extra}`}>
       {label}
     </button>
   );
@@ -97,25 +97,26 @@ export default function Calculator({
           </p>
           {showSum && <p className="text-[13px] opacity-70 mt-1 tabular">= {result.toFixed(2)}</p>}
         </div>
+        {/* Phone-style digit order (1 2 3 on top), like Splitwise's amount pad. */}
         <div className="grid grid-cols-4 gap-3">
-          {key("7", () => press("7"))}
-          {key("8", () => press("8"))}
-          {key("9", () => press("9"))}
+          {key("1", () => press("1"))}
+          {key("2", () => press("2"))}
+          {key("3", () => press("3"))}
           {key("C", clearTerm, "bg-[#9E3B32] text-white")}
           {key("4", () => press("4"))}
           {key("5", () => press("5"))}
           {key("6", () => press("6"))}
           {key(<BackspaceIcon size={22} />, back, "bg-[#D0BEA3] text-[#1f1f1f]")}
-          {key("1", () => press("1"))}
-          {key("2", () => press("2"))}
-          {key("3", () => press("3"))}
+          {key("7", () => press("7"))}
+          {key("8", () => press("8"))}
+          {key("9", () => press("9"))}
           {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
           {key("+/−", flipSign)}
           {key("0", () => press("0"))}
           {key(".", () => press("."))}
           {key("Clear", () => setExpr(""), "bg-[#E2D8CC] text-[#1f1f1f] !text-[15px]")}
           {/* Done spans the bottom, under the thumb. */}
-          {key("Done", () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white !text-[17px]", "col-span-4")}
+          {key(<CheckIcon size={26} strokeWidth={2.4} />, () => onDone(Math.max(0, result)), "bg-[#2f6b4f] text-white", "col-span-4", "Done")}
         </div>
       </div>
     </div>,

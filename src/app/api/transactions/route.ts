@@ -123,6 +123,28 @@ async function validateTransactionBody(body: CreateTransactionInput, meId: strin
     );
   }
 
+  // Share counts (split by shares) are descriptive only — shareAmount stays
+  // the source of truth — but they must be all-or-nothing and sane, and a
+  // payment never has them.
+  if (body.participants.some((p) => p.shares !== undefined && p.shares !== null)) {
+    const sharesValid =
+      body.type !== "payment" &&
+      body.participants.every(
+        (p) => Number.isInteger(p.shares) && (p.shares as number) >= 1 && (p.shares as number) <= 1000
+      );
+    if (!sharesValid) {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError(
+          body.type === "payment"
+            ? "A payment can't be split by shares."
+            : "Share counts must be whole numbers from 1 to 1000.",
+          body.type === "payment" ? CODES.INVALID_PAYMENT : CODES.SPLIT_MISMATCH
+        ),
+        { status: 400 }
+      );
+    }
+  }
+
   // Validate: sum of participant shares must equal the transaction total
   const assignedTotal = body.participants.reduce((sum, p) => sum + p.shareAmount, 0);
   if (Math.abs(assignedTotal - body.totalAmount) > 0.01) {

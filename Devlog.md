@@ -1,5 +1,122 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Calculator: phone-style digit order
+
+### Done
+- Digits on the amount calculator now run 1 2 3 / 4 5 6 / 7 8 9 top to
+  bottom, with 0 on the bottom row, matching Splitwise (which uses the
+  phone's own number pad). Only the digit rows swapped; C, backspace, +,
+  +/-, ., Clear and the full-width Done keep their places (#121).
+
+## 2026-12-19 — "View Group Expenses" under the Down Bad Leaderboard
+
+### Done
+- Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
+  opens the leaderboard's selected group on its Expenses tab, instead of
+  Groups → pick group (#72). Hidden when there are no active groups.
+
+## 2026-12-19 — X and check icons instead of Cancel / Done text (#73)
+
+### Done
+- Screen-header Cancel buttons (New Expense, ItreAI finish step, ItreAI
+  assign, Record Payment) are now a round X button: shared `CancelButton` in
+  `src/components/ui/kit.tsx`.
+- Done buttons show a check icon: calculator, Paid by / Split with sheet,
+  member picker (editing), ItreAI assign. ItreAI assign still shows its
+  blocker text ("Done (2 unclaimed)") while Done is locked.
+- Icon-only buttons keep "Cancel" / "Done" as their aria-label.
+- Left as text: confirm popups (Cancel + action pair) and the camera
+  screen's Cancel / Take again / Next row.
+
+## 2026-12-19 — Bottom nav: icons only, round active indicator
+
+### Done
+- `BottomNav` tabs dropped their text labels (and the "ADD" caption under
+  the raised + button); each tab is just its icon. Labels stay as
+  `aria-label`s so screen readers still announce Home / Groups / Activity /
+  Settings.
+- The active tab sits on a 48px round Penna dot instead of a rounded
+  rectangle filling the tab, and its icon strokes slightly heavier.
+  Bar size and `--nav-clearance` are unchanged.
+
+## 2026-12-19 — Page scroll bar hidden (#124)
+
+### Done
+- The page scrollers (`html`/`body` and each swipe tab's `.page-slide`) no
+  longer show a scroll bar. On desktop it sat on the window's far right edge,
+  away from the phone-width column. Same `scrollbar-width: none` +
+  `::-webkit-scrollbar` approach as `.no-scrollbar`, so it covers Chrome,
+  Safari and Firefox. Scrolling by wheel, trackpad, keyboard and touch is
+  unchanged.
+
+### Architecture decisions
+- Always hidden, not a Settings toggle: the app is phone-first, where the bar
+  is already an overlay, and a toggle would be a setting nobody needs.
+  Inner scrollers (sheets, lists) keep their bars.
+
+## 2026-12-19 — New expenses split evenly across the group by default
+
+### Done
+- A new expense no longer starts split with nobody (#81). Until "Split with"
+  is opened, the split is everyone in the picked group, evenly, like
+  Splitwise. Changing group re-defaults to the new group's members.
+- The split chip reads "Split evenly (N)" with a "Tap to change" line and a
+  chevron, so it's clearer that it opens the picker.
+
+## 2026-12-19 — Divider between swiped pages
+
+### Fixed
+- Swiping between the paged tabs showed no edge between the two pages, so
+  they looked merged (#75). Each page after the first now draws an inset
+  hairline (`--color-hairline`) plus a soft shadow on its left edge
+  (`.page-slide + .page-slide` in `globals.css`). Inset on purpose: an
+  outset shadow spilled 1px plus blur onto the page on screen at rest; inset,
+  the edge only comes into view while the track moves. Checked mid-swipe and
+  at rest at 375×812 in light and dark.
+
+## 2026-12-19 — ItreAI: assign an item to several people in one tap
+
+### Done
+- The ItreAI assign screen's people row is now multiselect: tap names to add
+  or remove them (ticked chips), "Assigning for" lists everyone selected, and
+  a Clear link empties the selection.
+- With several people selected, one tap on an item (or a unit) puts all of
+  them on it, split evenly; tapping again takes them all off. If only some of
+  the selected are already on, the tap adds the rest. Anyone else on the item
+  stays put.
+- Item highlight marks rows where every selected person is on.
+- Allocation fixtures `multiselect-one-tap-shares`,
+  `multiselect-tap-again-removes`, `multiselect-partial-overlap-adds` replay
+  taps through the new `toggleAssignees` (fixtures take an optional `taps`
+  list). Allocation 22/22, `tsc --noEmit` clean.
+
+### Architecture decisions
+- The tap rule lives in `toggleAssignees` in `src/lib/allocation.ts`, not the
+  component, so the tests check the same code the screen runs.
+
+## 2026-12-19 — Split by shares
+
+### Done
+- Custom Split has a third unit, Shares, beside Amount and %
+  (`ShareSheet.tsx`, split sheet only; Paid by keeps Amount / %). Each ticked
+  person gets a whole-number share count (default 1, max 999) and pays
+  total × shares ÷ all shares, shown live next to the count. 0 shares means
+  not part of the split.
+- Rounding goes through `sharesSplit` in `src/lib/split.ts`: pennies land on
+  the last counted person, the same rule as the even split (`evenShares` now
+  delegates to it). `npm run test:split` covers it.
+- A shares split follows the total: changing the amount after picking shares
+  re-divides instead of leaving a gap.
+- The form, the expense view and the edit form label it "Split by shares".
+
+### Architecture decisions
+- Share counts are stored as `participants.shares` (nullable integer,
+  migration 0007), because amounts can't be turned back into counts
+  reliably. `share_amount` is still the only thing balances read; `shares` is
+  only there so editing reopens the sheet in Shares, even when the counts are
+  all equal. The API rejects partial or non-integer counts (1 to 1000) and
+  shares on a payment.
+
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done
@@ -779,6 +896,7 @@ security 35/35 throughout.
   `getActivitiesForUser` doesn't return it, so "you lent $X" would need a
   backend change.
 - Not exercised on hardware beyond the reports that prompted these fixes.
+
 ## 2026-08-14 — A stale socket on the only DB connection hung every request
 
 Reported as production hanging "once in a while", then recovering on its own.
@@ -1100,6 +1218,7 @@ the parameter is a pure cache-buster and safe to normalise away.
   passed because its fixtures used bare chunk paths, which production never
   serves. The new `deployment-stamp` case appends `?dpl` the way Vercel does
   and fails (`TypeError: Failed to fetch`) against the previous worker.
+
 ## 2026-08-14 — The receipt scan could hang forever
 
 Reported as scans being very slow or unresponsive after a new build. Not
@@ -1160,6 +1279,7 @@ caching — `/api/receipts/extract` is a POST, and the service worker returns on
 - Not verified here: the downscale itself needs a real browser (canvas +
   `createImageBitmap`), and EXIF rotation needs a phone photo. Worth one pass
   on a real device before trusting it.
+
 ## 2026-08-14 — A deploy could blank the app for open tabs
 
 Reported as `TypeError: Failed to fetch at cacheFirst (/sw.js:116:26)` after a
@@ -2320,6 +2440,7 @@ and the tests exercise the *same* code path — the same pattern as
 ### Verification
 - `tsc --noEmit` clean; `test:security` 26/26, `test:simplify` 10/10,
   `test:allocation` 10/10, `test:settlement` 8/8.
+
 ## 2026-07-19 — Payments: transactions of type "payment" (branch: payment)
 
 ### Done
