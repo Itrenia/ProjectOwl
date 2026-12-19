@@ -35,6 +35,20 @@
 - The active tab sits on a 48px round Penna dot instead of a rounded
   rectangle filling the tab, and its icon strokes slightly heavier.
   Bar size and `--nav-clearance` are unchanged.
+## 2026-12-19 — Page scroll bar hidden (#124)
+
+### Done
+- The page scrollers (`html`/`body` and each swipe tab's `.page-slide`) no
+  longer show a scroll bar. On desktop it sat on the window's far right edge,
+  away from the phone-width column. Same `scrollbar-width: none` +
+  `::-webkit-scrollbar` approach as `.no-scrollbar`, so it covers Chrome,
+  Safari and Firefox. Scrolling by wheel, trackpad, keyboard and touch is
+  unchanged.
+
+### Architecture decisions
+- Always hidden, not a Settings toggle: the app is phone-first, where the bar
+  is already an overlay, and a toggle would be a setting nobody needs.
+  Inner scrollers (sheets, lists) keep their bars.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
