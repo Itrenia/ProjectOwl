@@ -7,6 +7,12 @@
   bottom, with 0 on the bottom row, matching Splitwise (which uses the
   phone's own number pad). Only the digit rows swapped; C, backspace, +,
   +/-, ., Clear and the full-width Done keep their places (#121).
+## 2026-12-19 — "View Group Expenses" under the Down Bad Leaderboard
+
+### Done
+- Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
+  opens the leaderboard's selected group on its Expenses tab, instead of
+  Groups → pick group (#72). Hidden when there are no active groups.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
