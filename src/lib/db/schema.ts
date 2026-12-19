@@ -128,6 +128,7 @@ export const participants = pgTable("participants", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id),
   shareAmount: doublePrecision("share_amount").notNull(), // dollar amount of this share
+  shares: integer("shares"), // whole-number share count when split by shares; null for every other split
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
   index("idx_participants_transaction").on(t.transactionId),
