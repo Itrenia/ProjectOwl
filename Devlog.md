@@ -73,6 +73,25 @@
   outset shadow spilled 1px plus blur onto the page on screen at rest; inset,
   the edge only comes into view while the track moves. Checked mid-swipe and
   at rest at 375×812 in light and dark.
+## 2026-12-19 — ItreAI: assign an item to several people in one tap
+
+### Done
+- The ItreAI assign screen's people row is now multiselect: tap names to add
+  or remove them (ticked chips), "Assigning for" lists everyone selected, and
+  a Clear link empties the selection.
+- With several people selected, one tap on an item (or a unit) puts all of
+  them on it, split evenly; tapping again takes them all off. If only some of
+  the selected are already on, the tap adds the rest. Anyone else on the item
+  stays put.
+- Item highlight marks rows where every selected person is on.
+- Allocation fixtures `multiselect-one-tap-shares`,
+  `multiselect-tap-again-removes`, `multiselect-partial-overlap-adds` replay
+  taps through the new `toggleAssignees` (fixtures take an optional `taps`
+  list). Allocation 22/22, `tsc --noEmit` clean.
+
+### Architecture decisions
+- The tap rule lives in `toggleAssignees` in `src/lib/allocation.ts`, not the
+  component, so the tests check the same code the screen runs.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 

@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { lineAmount, netAdjustment, type AdjustmentKey, type Adjustments } from "@/lib/adjustments";
-import { computeAllocation, unitKey, type AllocItem, type UnitState } from "@/lib/allocation";
+import { computeAllocation, toggleAssignees, unitKey, type AllocItem, type UnitState } from "@/lib/allocation";
 import { tapLight } from "@/lib/haptics";
 import GroupSelect, { type GroupOption } from "../ui/GroupSelect";
 import { CheckIcon, ChevronDown, ChevronUp, PencilIcon } from "../ui/icons";
@@ -39,7 +39,9 @@ const ADJ: { key: AdjustmentKey; label: string; sign: 1 | -1 }[] = [
 
 /**
  * "ItreAI Expense": the scanned items, claimed person by person. Pick who
- * you're assigning for, then tap what they had. A multi-quantity item splits
+ * you're assigning for (one or several people), then tap what they had; with
+ * several selected, one tap splits the item evenly between them and a second
+ * tap takes them all off. A multi-quantity item splits
  * into units under its chevron; tapping the item claims every unit, tapping a
  * unit claims just that one. Prices shown include each item's slice of tax,
  * discount and others, with the receipt price as "Base" (tap it to correct a
@@ -75,7 +77,12 @@ export default function ItreAIAssign({
   onCancel: () => void;
   onDone: (r: ItreAIResult) => void;
 }) {
-  const [active, setActive] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const active = selected.length > 0;
+  const toggleSelected = (id: string) => {
+    tapLight();
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
   const [nudge, setNudge] = useState(0);
   const pickerRef = useRef<HTMLElement>(null);
   /** Tapped an item before choosing who for: point back at the people row. */
@@ -92,6 +99,10 @@ export default function ItreAIAssign({
 
   const people = useMemo(() => [...members].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0)), [members, meId]);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
+  /** Selected people in picker order, so the header reads the same as the chips. */
+  const selectedNames = people.filter((p) => selected.includes(p.id)).map((p) => p.name);
+  const joinNames = (names: string[]) =>
+    names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
   const subtotal = round2(items.reduce((s, it) => s + it.price, 0));
   const adjustmentTotal = netAdjustment(adjustments, subtotal);
@@ -114,26 +125,14 @@ export default function ItreAIAssign({
   const toggleUnit = (i: number, u: number) => {
     if (!active) return askWho();
     tapLight();
-    setUnits((prev) => {
-      const key = unitKey(i, u);
-      const cur = prev[key] ?? [];
-      return { ...prev, [key]: cur.includes(active) ? cur.filter((x) => x !== active) : [...cur, active] };
-    });
+    setUnits((prev) => toggleAssignees(prev, [unitKey(i, u)], selected));
   };
 
   const toggleItem = (i: number) => {
     if (!active) return askWho();
     tapLight();
-    const cnt = items[i].cnt ?? 1;
-    const all = Array.from({ length: cnt }, (_, u) => (units[unitKey(i, u)] ?? []).includes(active)).every(Boolean);
-    setUnits((prev) => {
-      const next = { ...prev };
-      for (let u = 0; u < cnt; u++) {
-        const cur = next[unitKey(i, u)] ?? [];
-        next[unitKey(i, u)] = all ? cur.filter((x) => x !== active) : cur.includes(active) ? cur : [...cur, active];
-      }
-      return next;
-    });
+    const keys = Array.from({ length: items[i].cnt ?? 1 }, (_, u) => unitKey(i, u));
+    setUnits((prev) => toggleAssignees(prev, keys, selected));
   };
 
   const claimedUnits = (i: number) => Array.from({ length: items[i].cnt ?? 1 }, (_, u) => units[unitKey(i, u)] ?? []).filter((a) => a.length > 0).length;
@@ -192,24 +191,37 @@ export default function ItreAIAssign({
             </div>
             <div className="w-px self-stretch bg-[var(--ds-field-stroke)]" />
             <div className="flex-1 min-w-0">
-              <p className="text-[10px] text-[var(--ds-muted)]">Assigning for</p>
-              <p className="text-[14px] font-bold truncate">{active ? nameOf(active) : "Tap a name below"}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] text-[var(--ds-muted)]">Assigning for</p>
+                {active && (
+                  <button
+                    type="button"
+                    onClick={() => { tapLight(); setSelected([]); }}
+                    className="text-[11px] font-bold text-[var(--ds-muted)] underline-offset-2 hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <p className="text-[14px] font-bold truncate" title={selectedNames.join(", ")}>
+                {active ? selectedNames.join(", ") : "Tap names below"}
+              </p>
             </div>
           </div>
           {!active && (
             <p className="flex items-center gap-2 text-[12.5px] font-bold pt-3">
               <span className="w-5 h-5 rounded-full bg-[var(--ds-primary)] text-[var(--ds-on-primary)] text-[11px] flex items-center justify-center">1</span>
-              Choose who you&apos;re assigning for
+              Choose who you&apos;re assigning for (pick several to share)
             </p>
           )}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-2 pb-2 -mx-2 px-1">
             {people.map((p) => {
-              const on = active === p.id;
+              const on = selected.includes(p.id);
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setActive(on ? null : p.id)}
+                  onClick={() => toggleSelected(p.id)}
                   aria-pressed={on}
                   className="shrink-0 min-w-[78px] px-2 py-1.5 rounded-[12px] text-center border"
                   style={
@@ -218,7 +230,10 @@ export default function ItreAIAssign({
                       : { background: "var(--ds-field)", borderColor: "var(--ds-field-stroke)" }
                   }
                 >
-                  <span className="block text-[12px] font-bold truncate">{p.name}</span>
+                  <span className="flex items-center justify-center gap-1 text-[12px] font-bold">
+                    {on && <CheckIcon size={12} strokeWidth={3} />}
+                    <span className="truncate">{p.name}</span>
+                  </span>
                   <span className={`block text-[11px] tabular ${on ? "" : "text-[var(--ds-muted)]"}`}>{usd(alloc.totals[p.id] ?? 0)}</span>
                 </button>
               );
@@ -242,9 +257,14 @@ export default function ItreAIAssign({
           </div>
           <div className="pt-2 -mb-1 space-y-1">
             <p className="text-[11.5px] text-[var(--ds-muted)]">
-              {active ? (
+              {selected.length > 1 ? (
                 <>
-                  Tap what <span className="font-bold text-[var(--ds-ink)]">{nameOf(active)}</span> had. Pick another name above to switch.
+                  One tap splits an item evenly between{" "}
+                  <span className="font-bold text-[var(--ds-ink)]">{joinNames(selectedNames)}</span>. Tap again to take them off.
+                </>
+              ) : active ? (
+                <>
+                  Tap what <span className="font-bold text-[var(--ds-ink)]">{selectedNames[0]}</span> had. Pick more names above to share an item.
                 </>
               ) : (
                 <>
@@ -263,7 +283,7 @@ export default function ItreAIAssign({
               const cnt = it.cnt ?? 1;
               const claimed = claimedUnits(i);
               const free = isFree(it);
-              const mine = !!active && Array.from({ length: cnt }, (_, u) => units[unitKey(i, u)] ?? []).some((a) => a.includes(active));
+              const mine = active && Array.from({ length: cnt }, (_, u) => units[unitKey(i, u)] ?? []).some((a) => selected.every((id) => a.includes(id)));
               const pill =
                 free && claimed === 0
                   ? "bg-[rgb(31_31_31/0.05)] text-[var(--ds-faint)]"
