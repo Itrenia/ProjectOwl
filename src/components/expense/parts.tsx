@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckIcon, LockIcon, SparkleIcon } from "../ui/icons";
+import { CheckIcon, ChevronDown, LockIcon, SparkleIcon } from "../ui/icons";
 import { PersonAvatar, usd } from "../ui/kit";
 
 /**
@@ -128,7 +128,13 @@ export function PaidSplitCard({
             </span>
           </span>
         ) : (
-          <span className="text-[12.5px] font-bold">{splitLabel}</span>
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="text-center leading-tight min-w-0">
+              <span className="block text-[12.5px] font-bold truncate">{splitLabel}</span>
+              {splitHint && <span className="block text-[9.5px] text-[rgb(31_31_31/0.6)]">{splitHint}</span>}
+            </span>
+            {onSplit && <ChevronDown size={14} strokeWidth={2.4} className="shrink-0 text-[rgb(31_31_31/0.55)]" />}
+          </span>
         )}
       </button>
     </div>

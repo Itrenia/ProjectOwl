@@ -49,6 +49,14 @@
 - Always hidden, not a Settings toggle: the app is phone-first, where the bar
   is already an overlay, and a toggle would be a setting nobody needs.
   Inner scrollers (sheets, lists) keep their bars.
+## 2026-12-19 — New expenses split evenly across the group by default
+
+### Done
+- A new expense no longer starts split with nobody (#81). Until "Split with"
+  is opened, the split is everyone in the picked group, evenly, like
+  Splitwise. Changing group re-defaults to the new group's members.
+- The split chip reads "Split evenly (N)" with a "Tap to change" line and a
+  chevron, so it's clearer that it opens the picker.
 
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
