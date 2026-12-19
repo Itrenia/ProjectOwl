@@ -23,8 +23,9 @@ const RIGHT: Tab[] = [
 ];
 
 /**
- * Floating island nav from the design: four tabs and a raised ADD circle in
- * the middle. The active tab sits on a Penna pill. On a group page ADD carries
+ * Floating island nav: four icon-only tabs and a raised ADD circle in the
+ * middle. The active tab sits on a round Penna dot (labels stay as
+ * aria-labels for screen readers). On a group page ADD carries
  * the group id, so the new expense starts in that group.
  */
 export default function BottomNav() {
@@ -48,17 +49,19 @@ export default function BottomNav() {
         key={t.href}
         href={t.href}
         onClick={(e) => go(e, t.href)}
+        aria-label={t.label}
         aria-current={active ? "page" : undefined}
-        className="flex-1 h-[56px] mx-0.5 rounded-[20px] flex flex-col items-center justify-center gap-1 transition-colors"
-        style={{
-          background: active ? "rgb(186 200 224 / 0.65)" : "transparent",
-          color: "var(--ds-ink)",
-          opacity: active ? 1 : 0.65,
-        }}
+        className="flex-1 h-full flex items-center justify-center"
+        style={{ color: "var(--ds-ink)" }}
       >
-        <t.Icon size={22} strokeWidth={1.6} />
-        <span className="text-[11px] leading-none" style={{ fontWeight: active ? 700 : 600 }}>
-          {t.label}
+        <span
+          className="w-[48px] h-[48px] rounded-full flex items-center justify-center transition-colors"
+          style={{
+            background: active ? "rgb(186 200 224 / 0.65)" : "transparent",
+            opacity: active ? 1 : 0.65,
+          }}
+        >
+          <t.Icon size={24} strokeWidth={active ? 2 : 1.6} />
         </span>
       </Link>
     );
@@ -81,9 +84,7 @@ export default function BottomNav() {
         }}
       >
         {LEFT.map(tab)}
-        <div className="w-[68px] shrink-0 h-full flex flex-col items-center justify-end pb-[9px]">
-          <span className="text-[11px] font-bold leading-none">ADD</span>
-        </div>
+        <div className="w-[68px] shrink-0 h-full" aria-hidden />
         {RIGHT.map(tab)}
 
         <Link
