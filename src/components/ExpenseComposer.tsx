@@ -115,8 +115,9 @@ export default function ExpenseComposer({
     if (ai) return ai.totals;
     if (split) return split.mode === "simple" ? evenShares(split.selected, amount) : split.values;
     if (keptItems) return Object.fromEntries(keptItems.participants.map((p) => [p.user.id, p.shareAmount]));
-    return {};
-  }, [ai, split, keptItems, amount]);
+    // Nothing picked yet: split evenly across the whole group (#81).
+    return evenShares(members.map((m) => m.id), amount);
+  }, [ai, split, keptItems, amount, members]);
   const shareSum = round2(Object.values(shares).reduce((a, b) => a + b, 0));
   const payers = useMemo<Record<string, number>>(
     () => (payer.mode === "simple" ? (payer.selected[0] ? { [payer.selected[0]]: amount } : {}) : payer.values),
@@ -130,7 +131,9 @@ export default function ExpenseComposer({
   const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit;
   const canSave = ready && Math.abs(splitGap) < 0.01 && Math.abs(payGap) < 0.01;
 
-  const splitLabel = !split ? "Split with…" : split.mode === "simple" ? `Split evenly (${split.selected.length})` : "Custom split";
+  const splitLabel = !split
+    ? hasSplit ? `Split evenly (${Object.keys(shares).length})` : "Split with…"
+    : split.mode === "simple" ? `Split evenly (${split.selected.length})` : "Custom split";
   const payerIds = Object.keys(payers);
   const primaryPayer = payerIds.reduce((a, b) => ((payers[a] ?? 0) >= (payers[b] ?? 0) ? a : b), payerIds[0] ?? "");
 
@@ -370,7 +373,7 @@ export default function ExpenseComposer({
           onPayer={groupId ? () => setSheet("payer") : undefined}
           splitLabel={splitLabel}
           splitByAI={!!ai || (!!keptItems && !split)}
-          splitHint={ai ? "Tap to edit" : undefined}
+          splitHint={ai ? "Tap to edit" : hasSplit ? "Tap to change" : undefined}
           splitWarn={gapKind === "split"}
           splitNeeded={!hasSplit}
           splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map((id) => ({ label: nameOf(id), name: realName(id) }))}
