@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { CheckIcon, ChevronDown, LockIcon, SparkleIcon } from "../ui/icons";
-import { PersonAvatar, usd } from "../ui/kit";
+import { PersonAvatar, useMoney } from "../ui/kit";
 
 /**
  * The big AMOUNT card. `onTap` makes it a button (opens the calculator).
@@ -21,13 +21,14 @@ export function AmountCard({
   onTap?: () => void;
   needed?: boolean;
 }) {
+  const money = useMoney();
   const body = (
     <>
       <p className="text-[11px] font-bold tracking-wide text-[var(--ds-muted)]">
         AMOUNT{needed && <RequiredTag className="ml-2 align-middle" />}
       </p>
       <p className={`text-[48px] font-bold leading-tight tabular ${amount > 0 ? "" : "opacity-40"}`} data-money>
-        {usd(amount)}
+        {money(amount)}
       </p>
       <p className={`text-[12px] ${needed ? "font-bold" : ""} ${hintTone || (needed ? "" : "text-[var(--ds-muted)]")}`}>{hint}</p>
     </>

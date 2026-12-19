@@ -44,6 +44,7 @@ const RECEIPT_RESPONSE_SCHEMA = {
     service_price: { type: "number" },
     discount_price: { type: "number" },
     total_price: { type: "number" },
+    currency: { type: "string" },
   },
   required: ["menu", "total_price"],
 } as const;
