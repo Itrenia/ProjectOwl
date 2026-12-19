@@ -1,5 +1,46 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Expenses in other currencies (#141)
+
+### Done
+- New Expense has a Currency field (19 currencies, SGD default). Picking
+  another one shows an "SGD per 1 JPY" rate, prefilled from the ECB rate for
+  the expense date via `GET /api/fx` (Frankfurter, free, no key) and always
+  editable. VND and TWD have no ECB rate, so the rate is typed. The line under
+  it shows the SGD total ("≈ $104.40 SGD · ECB rate on 2026-12-19").
+- The whole composer works in the chosen currency: amount, Paid by, Split
+  with (even, amount, %, shares) and ItreAI items all format as JP¥, MYR, US$
+  etc. through a `MoneyCurrency` context and `useMoney()` in `ui/kit.tsx`.
+- Expense rows say "You paid JP¥12,000"; your owed/owe figure stays SGD.
+  View Expense shows the original amount, splits, payers and receipt items,
+  with "$104.40 SGD at 1 JPY = 0.0087 SGD" under the amount. Edit reopens in
+  the original currency with the saved rate.
+- ItreAI asks the model for the receipt's currency and preselects it.
+- `npm run test:currency` (9 cases, PGlite round trip included).
+
+### Architecture decisions
+- Convert at save, not at read. The client sends every amount in the entered
+  currency; after the usual validation, `prepareCurrency` in
+  `src/lib/currency.ts` converts payers and shares to SGD. `share_amount` and
+  `amount_paid`, the only columns balances read, stay SGD, so simplify,
+  settle-up and every balance path are untouched.
+- Payers and shares are each apportioned from one rounded SGD total by
+  largest remainder (`apportionCents`), so sum(paid) = sum(owed) = total to
+  the cent. Converting row by row would bring back the unsettleable cent from
+  the 2026-08-12 entry.
+- Originals are stored beside the converted figures (migration 0008:
+  `transactions.currency/original_amount/exchange_rate`,
+  `participants.original_share_amount`,
+  `transaction_payers.original_amount_paid`) so editing never has to divide
+  back by the rate. Items and item assignments stay in the original currency,
+  as printed. All null for an SGD expense; client-sent originals are stripped.
+- One home currency for every group (SGD, `BASE_CURRENCY`), not a base
+  currency per group: Home adds balances up across groups, which only works
+  in one currency. Payments and settle-up are SGD only; the API refuses a
+  foreign-currency payment.
+- The Dec 6 design review had removed a currency picker; this brings one back
+  at jq's request.
+
 ## 2026-12-19 — Split with rows follow the dark theme (#138)
 
 ### Fixed

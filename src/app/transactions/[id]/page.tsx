@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
-import { ErrorNote, GroupAvatar, PersonAvatar, Popup, Sheet, Spinner, groupTone, usd } from "@/components/ui/kit";
+import { ErrorNote, GroupAvatar, PersonAvatar, Popup, Sheet, Spinner, groupTone, MoneyCurrency, useMoney } from "@/components/ui/kit";
+import { BASE_CURRENCY, describeRate, formatMoney, inOriginalCurrency, isForeign } from "@/lib/currency";
 import { ChevronRight, TrashIcon } from "@/components/ui/icons";
 import { yourNetIn } from "@/components/TxRow";
 import ExpenseComposer from "@/components/ExpenseComposer";
@@ -93,14 +94,58 @@ export default function TransactionPage() {
     );
   }
 
+  // Your position is a balance, so it's always base currency; everything
+  // else on the page is shown in the currency the expense was entered in.
   const { net } = yourNetIn(tx, user.id);
-  const isPayment = tx.type === "payment";
+  const foreign = isForeign(tx.currency);
   const position =
     net > 0.005
-      ? { text: `You're owed ${usd(net)}`, tone: "ds-pos font-bold" }
+      ? { text: `You're owed ${formatMoney(net)}`, tone: "ds-pos font-bold" }
       : net < -0.005
-        ? { text: `You owe ${usd(net)}`, tone: "ds-neg font-bold" }
+        ? { text: `You owe ${formatMoney(net)}`, tone: "ds-neg font-bold" }
         : { text: "You're not involved", tone: "" };
+  return (
+    <MoneyCurrency.Provider value={foreign ? tx.currency! : BASE_CURRENCY}>
+      <ExpenseView
+        tx={inOriginalCurrency(tx)}
+        baseTotal={tx.totalAmount}
+        user={user}
+        error={error}
+        position={position}
+        drawer={drawer}
+        setDrawer={setDrawer}
+        close={close}
+        edit={() => setEditing(true)}
+        confirmDelete={confirmDelete}
+        setConfirmDelete={setConfirmDelete}
+        deleting={deleting}
+        remove={remove}
+      />
+    </MoneyCurrency.Provider>
+  );
+}
+
+/** The read-only layout, inside the expense's own currency. */
+function ExpenseView({
+  tx, baseTotal, user, error, position, drawer, setDrawer, close, edit, confirmDelete, setConfirmDelete, deleting, remove,
+}: {
+  tx: TransactionWithDetails;
+  baseTotal: number;
+  user: SessionUser;
+  error: string | null;
+  position: { text: string; tone: string };
+  drawer: null | "payer" | "split" | "items";
+  setDrawer: (d: null | "payer" | "split" | "items") => void;
+  close: () => void;
+  edit: () => void;
+  confirmDelete: boolean;
+  setConfirmDelete: (v: boolean) => void;
+  deleting: boolean;
+  remove: () => void;
+}) {
+  const money = useMoney();
+  const isPayment = tx.type === "payment";
+  const foreign = isForeign(tx.currency);
   const name = (u?: { id: string; name: string }) => (u?.id === user.id ? "You" : u?.name ?? "Someone");
   const payers = (tx.payers ?? []).filter((p) => p.user);
   const mainPayer = payers.length > 1 ? payers.reduce((a, b) => (a.amountPaid >= b.amountPaid ? a : b)).user ?? undefined : tx.paidByUser;
@@ -120,6 +165,11 @@ export default function TransactionPage() {
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <AmountCard amount={tx.totalAmount} hint={position.text} hintTone={position.tone} />
+      {foreign && tx.exchangeRate != null && (
+        <p className="text-[11.5px] text-[var(--ds-muted)] text-center mt-2">
+          {formatMoney(baseTotal)} {BASE_CURRENCY} at {describeRate(tx.currency!, tx.exchangeRate)}
+        </p>
+      )}
 
       <div className="mt-6">
         <FieldLabel>{isPayment ? "Payment" : "Expense name"}</FieldLabel>
@@ -170,7 +220,7 @@ export default function TransactionPage() {
       <div className="mt-auto pt-10 grid grid-cols-[110px_1fr] gap-3">
         <button type="button" onClick={() => setConfirmDelete(true)} className="ds-btn ds-btn-danger-outline !text-[15px]">Delete</button>
         {!isPayment ? (
-          <button type="button" onClick={() => setEditing(true)} className="ds-btn ds-btn-primary">Edit</button>
+          <button type="button" onClick={edit} className="ds-btn ds-btn-primary">Edit</button>
         ) : (
           <span />
         )}
@@ -186,7 +236,7 @@ export default function TransactionPage() {
         icon={<TrashIcon size={26} />}
         iconTone="negative"
         title={isPayment ? "Delete payment?" : "Delete expense?"}
-        body={`${isPayment ? "This payment" : tx.title} (${usd(tx.totalAmount)}) will be removed for everyone in ${tx.groupName ?? "the group"}. This can't be undone.`}
+        body={`${isPayment ? "This payment" : tx.title} (${money(tx.totalAmount)}) will be removed for everyone in ${tx.groupName ?? "the group"}. This can't be undone.`}
         confirmLabel="Delete"
         danger
         busy={deleting}
@@ -205,6 +255,7 @@ function youFirst<T extends { id: string; amount: number }>(rows: T[], meId: str
 
 /** One person per row: avatar, name, optional detail line, amount. */
 function PersonRows({ rows, meId }: { rows: { id: string; name: string; avatarName: string; amount: number; detail?: string }[]; meId: string }) {
+  const usd = useMoney();
   return (
     <ul className="space-y-2">
       {youFirst(rows, meId).map((r) => (
@@ -222,6 +273,7 @@ function PersonRows({ rows, meId }: { rows: { id: string; name: string; avatarNa
 }
 
 function TotalLine({ label, amount }: { label: string; amount: number }) {
+  const usd = useMoney();
   return (
     <div className="flex justify-between font-bold text-[13px] pt-3 mt-3 border-t border-[var(--ds-field-stroke)] pb-2">
       <span>{label}</span>
@@ -290,6 +342,7 @@ function SplitSheet({ open, onClose, tx, meId }: SheetProps) {
 
 /** Receipt items (when scanned), each with who had it. */
 function ItemsSheet({ open, onClose, tx, meId }: SheetProps) {
+  const usd = useMoney();
   const itemsSum = round2(tx.items.reduce((s, i) => s + i.price, 0));
   const adjustment = round2(tx.totalAmount - itemsSum);
   return (

@@ -16,8 +16,9 @@ import type { GroupSummary } from "@/lib/actions/groups";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
 import { isClosedGroup } from "@/lib/groups-view";
 import GroupSelect from "./ui/GroupSelect";
-import { BackPill, CancelButton, usd } from "./ui/kit";
-import { LockIcon, SparkleIcon } from "./ui/icons";
+import { BackPill, CancelButton, MoneyCurrency } from "./ui/kit";
+import { BASE_CURRENCY, CURRENCIES, formatMoney, formatRate, inOriginalCurrency, isForeign, isSupportedCurrency, isValidRate } from "@/lib/currency";
+import { ChevronDown, LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
 import ShareSheet, { evenShares, sharesSplit, type ShareResult } from "./expense/ShareSheet";
@@ -28,7 +29,8 @@ import { AmountCard, FieldLabel, PaidSplitCard } from "./expense/parts";
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 type Stage = "form" | "scan" | "loading" | "error" | "assign" | "finish";
-type ScanData = typeof DEMO_RECEIPT;
+type ScanData = typeof DEMO_RECEIPT & { currency?: string };
+type RateState = { status: "idle" | "loading" | "fetched" | "failed" | "typed"; date?: string };
 
 /** Rebuild a saved expense's item claims as per-item share lists. */
 function savedAssignments(tx: TransactionWithDetails) {
@@ -67,14 +69,25 @@ export default function ExpenseComposer({
   const [user, setUser] = useState<SessionUser | null>(null);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
 
+  // A foreign-currency expense is edited in the currency it was entered in;
+  // the API converts it to the base currency again on save (#141).
+  const editingIn = useMemo(() => (editing ? inOriginalCurrency(editing) : undefined), [editing]);
+
   const [groupId, setGroupId] = useState(editing?.groupId ?? queryGroupId);
   const [title, setTitle] = useState(editing?.title ?? "");
-  const [amount, setAmount] = useState(editing?.totalAmount ?? 0);
+  const [amount, setAmount] = useState(editingIn?.totalAmount ?? 0);
   const [date, setDate] = useState(editing?.transactionDate?.slice(0, 10) ?? todayYmd());
-  const [payer, setPayer] = useState<ShareResult>(() => initialPayer(editing));
-  const [split, setSplit] = useState<ShareResult | null>(() => initialSplit(editing));
+  const [payer, setPayer] = useState<ShareResult>(() => initialPayer(editingIn));
+  const [split, setSplit] = useState<ShareResult | null>(() => initialSplit(editingIn));
   // A saved itemised expense keeps its items until its split is changed by hand.
-  const [keptItems, setKeptItems] = useState(() => (editing && editing.items.length > 0 ? editing : null));
+  const [keptItems, setKeptItems] = useState(() => (editingIn && editingIn.items.length > 0 ? editingIn : null));
+
+  const [currency, setCurrency] = useState(isForeign(editing?.currency) ? editing!.currency! : BASE_CURRENCY);
+  const [rateText, setRateText] = useState(editing?.exchangeRate ? formatRate(editing.exchangeRate) : "");
+  // An edited expense keeps the rate it was saved with unless it's retyped.
+  const [rateState, setRateState] = useState<RateState>({ status: editing?.exchangeRate ? "typed" : "idle" });
+  const foreign = isForeign(currency);
+  const rate = Number(rateText);
 
   const [stage, setStage] = useState<Stage>("form");
   const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number } | null>(null);
@@ -133,8 +146,46 @@ export default function ExpenseComposer({
   const hasSplit = Object.keys(shares).length > 0;
   const splitGap = hasSplit ? round2(amount - shareSum) : 0;
   const payGap = round2(amount - paidSum);
-  const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit;
+  const rateOk = !foreign || isValidRate(rate);
+  const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit && rateOk;
   const canSave = ready && Math.abs(splitGap) < 0.01 && Math.abs(payGap) < 0.01;
+
+  // ── Exchange rate: prefilled from the day's ECB rate, always editable ──
+  useEffect(() => {
+    if (!foreign || rateState.status === "typed") return;
+    const manual = CURRENCIES.find((c) => c.code === currency)?.manualRate;
+    if (manual) {
+      setRateText("");
+      setRateState({ status: "failed" });
+      return;
+    }
+    let live = true;
+    setRateState({ status: "loading" });
+    appFetch(`/api/fx?from=${currency}&date=${date}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!live) return;
+        if (json.success) {
+          setRateText(formatRate(json.data.rate));
+          setRateState({ status: "fetched", date: json.data.date });
+        } else {
+          setRateText("");
+          setRateState({ status: "failed" });
+        }
+      })
+      .catch(() => live && (setRateText(""), setRateState({ status: "failed" })));
+    return () => {
+      live = false;
+    };
+    // rateState is read, not watched: typing a rate must not refetch.
+  }, [foreign, currency, date]);
+
+  const changeCurrency = (code: string) => {
+    if (code === currency) return;
+    setCurrency(code);
+    setRateText("");
+    setRateState({ status: "idle" });
+  };
 
   const splitLabel = !split
     ? hasSplit ? `Split evenly (${Object.keys(shares).length})` : "Split with…"
@@ -186,6 +237,8 @@ export default function ExpenseComposer({
     const printed = typeof data.total_price === "number" && data.total_price > 0 ? data.total_price : undefined;
     setScanned({ items, adjustments: deriveScannedAdjustments(data), receiptTotal: printed });
     if (data.merchant && !title) setTitle(data.merchant);
+    const scannedCurrency = data.currency?.trim().toUpperCase();
+    if (isSupportedCurrency(scannedCurrency)) changeCurrency(scannedCurrency);
     setAi(null);
     setStage("assign");
   };
@@ -250,6 +303,7 @@ export default function ExpenseComposer({
           })),
           items,
           itemAssignments,
+          ...(foreign ? { currency, exchangeRate: rate } : {}),
         }),
       });
       const json = await res.json();
@@ -274,7 +328,8 @@ export default function ExpenseComposer({
   if (!user) return null;
 
   // ── Full-screen ItreAI steps, portalled out of PageSlider's transform ──
-  const overlay = (node: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(node, document.body));
+  const overlay = (node: React.ReactNode) =>
+    typeof document === "undefined" ? null : createPortal(<MoneyCurrency.Provider value={currency}>{node}</MoneyCurrency.Provider>, document.body);
   if (stage === "scan") return overlay(<ScanScreen onCancel={cancelScan} onNext={(f) => runScan(f)} sample={MOCK_SCAN_ENABLED} />);
   if (stage === "loading") {
     return overlay(
@@ -332,9 +387,19 @@ export default function ExpenseComposer({
     title.trim() ? null : "name",
     groupId ? null : "group",
     hasSplit ? null : "who's splitting",
+    rateOk ? null : "exchange rate",
   ].filter((m): m is string => !!m);
 
+  const rateHint = !foreign
+    ? null
+    : rateState.status === "loading"
+      ? "Getting today's rate…"
+      : !isValidRate(rate)
+        ? rateState.status === "failed" ? `No rate found. Type how many ${BASE_CURRENCY} 1 ${currency} is.` : "Required"
+        : `≈ ${formatMoney(amount * rate)} ${BASE_CURRENCY}${rateState.status === "fetched" && rateState.date ? ` · ECB rate on ${rateState.date}` : ""}`;
+
   return (
+    <MoneyCurrency.Provider value={currency}>
     <main className="ds-page min-h-full flex flex-col">
       {finishing && (
         <div className="flex items-center justify-between mt-2">
@@ -374,6 +439,49 @@ export default function ExpenseComposer({
         </div>
       </div>
 
+      <div className="grid grid-cols-2 gap-3 mt-5">
+        <div>
+          <FieldLabel>Currency</FieldLabel>
+          {/* The native picker sits invisibly on top, so the closed field can
+              show just the code and symbol while the list names each one. */}
+          <label className={`ds-field relative w-full flex items-center gap-2 pr-10 focus-within:border-[var(--ds-ink)] ${finishing ? "opacity-60" : ""}`}>
+            <span className="font-bold">{currency}</span>
+            <span className="text-[13px] text-[var(--ds-muted)] truncate">{CURRENCIES.find((c) => c.code === currency)?.name}</span>
+            <select
+              value={currency}
+              onChange={(e) => changeCurrency(e.target.value)}
+              disabled={finishing}
+              aria-label="Currency"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} · {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[var(--ds-muted)]" />
+          </label>
+        </div>
+        {foreign && (
+          <div>
+            <FieldLabel status={isValidRate(rate) ? "done" : "required"}>{`${BASE_CURRENCY} per 1 ${currency}`}</FieldLabel>
+            <input
+              value={rateText}
+              onChange={(e) => {
+                setRateText(e.target.value.replace(/[^\d.]/g, ""));
+                setRateState({ status: "typed" });
+              }}
+              inputMode="decimal"
+              placeholder={rateState.status === "loading" ? "…" : "0.00"}
+              aria-label={`Exchange rate, ${BASE_CURRENCY} per 1 ${currency}`}
+              className={`ds-field w-full tabular ${isValidRate(rate) ? "" : "ds-needs"}`}
+            />
+          </div>
+        )}
+      </div>
+      {rateHint && <p className="text-[11.5px] text-[var(--ds-muted)] mt-1.5 text-right" aria-live="polite">{rateHint}</p>}
+
       <div className="mt-6">
         <PaidSplitCard
           payerName={nameOf(primaryPayer || user.id)}
@@ -394,7 +502,7 @@ export default function ExpenseComposer({
       {ready && gapKind && (
         <div className="text-center mt-6">
           <p className="text-[13px] font-bold ds-neg">
-            {usd(gap)} of the {gapKind} is {gap > 0 ? "unaccounted" : "over"}. Fix it to save.
+            {formatMoney(gap, currency)} of the {gapKind} is {gap > 0 ? "unaccounted" : "over"}. Fix it to save.
           </p>
           <p className="text-[11.5px] text-[var(--ds-muted)] mt-1">
             Tap &quot;{gapKind === "split" ? (ai ? "Split by ItreAI" : splitLabel) : "Paid by"}&quot; to finish allocating.
@@ -467,6 +575,7 @@ export default function ExpenseComposer({
         }}
       />
     </main>
+    </MoneyCurrency.Provider>
   );
 }
 
