@@ -73,6 +73,7 @@
   outset shadow spilled 1px plus blur onto the page on screen at rest; inset,
   the edge only comes into view while the track moves. Checked mid-swipe and
   at rest at 375×812 in light and dark.
+
 ## 2026-12-19 — ItreAI: assign an item to several people in one tap
 
 ### Done
