@@ -1,5 +1,28 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Split by shares
+
+### Done
+- Custom Split has a third unit, Shares, beside Amount and %
+  (`ShareSheet.tsx`, split sheet only; Paid by keeps Amount / %). Each ticked
+  person gets a whole-number share count (default 1, max 999) and pays
+  total × shares ÷ all shares, shown live next to the count. 0 shares means
+  not part of the split.
+- Rounding goes through `sharesSplit` in `src/lib/split.ts`: pennies land on
+  the last counted person, the same rule as the even split (`evenShares` now
+  delegates to it). `npm run test:split` covers it.
+- A shares split follows the total: changing the amount after picking shares
+  re-divides instead of leaving a gap.
+- The form, the expense view and the edit form label it "Split by shares".
+
+### Architecture decisions
+- Share counts are stored as `participants.shares` (nullable integer,
+  migration 0007), because amounts can't be turned back into counts
+  reliably. `share_amount` is still the only thing balances read; `shares` is
+  only there so editing reopens the sheet in Shares, even when the counts are
+  all equal. The API rejects partial or non-integer counts (1 to 1000) and
+  shares on a payment.
+
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done

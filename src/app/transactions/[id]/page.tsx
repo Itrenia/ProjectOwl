@@ -107,6 +107,7 @@ export default function TransactionPage() {
   const ids = tx.participants.map((p) => p.user.id);
   const even = evenShares(ids, tx.totalAmount);
   const isEven = ids.every((i) => Math.abs((even[i] ?? 0) - (tx.participants.find((p) => p.user.id === i)?.shareAmount ?? 0)) < 0.011);
+  const byShares = ids.length > 0 && tx.participants.every((p) => p.shares);
   const hasItems = tx.items.length > 0;
 
   return (
@@ -145,7 +146,7 @@ export default function TransactionPage() {
             payerName={name(mainPayer)}
             payerAvatarName={mainPayer?.name}
             payerCount={Math.max(1, payers.length)}
-            splitLabel={isEven ? `Split evenly (${ids.length})` : "Custom split"}
+            splitLabel={byShares ? "Split by shares" : isEven ? `Split evenly (${ids.length})` : "Custom split"}
             splitByAI={hasItems}
             splitPeople={[...tx.participants].sort((a, b) => (a.user.id === user.id ? -1 : b.user.id === user.id ? 1 : 0)).map((p) => ({ label: name(p.user), name: p.user.name }))}
             onPayer={() => setDrawer("payer")}
