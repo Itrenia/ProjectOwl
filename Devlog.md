@@ -1,5 +1,16 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Divider between swiped pages
+
+### Fixed
+- Swiping between the paged tabs showed no edge between the two pages, so
+  they looked merged (#75). Each page after the first now draws an inset
+  hairline (`--color-hairline`) plus a soft shadow on its left edge
+  (`.page-slide + .page-slide` in `globals.css`). Inset on purpose: an
+  outset shadow spilled 1px plus blur onto the page on screen at rest; inset,
+  the edge only comes into view while the track moves. Checked mid-swipe and
+  at rest at 375×812 in light and dark.
+
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done
