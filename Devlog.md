@@ -1,5 +1,13 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Calculator: phone-style digit order
+
+### Done
+- Digits on the amount calculator now run 1 2 3 / 4 5 6 / 7 8 9 top to
+  bottom, with 0 on the bottom row, matching Splitwise (which uses the
+  phone's own number pad). Only the digit rows swapped; C, backspace, +,
+  +/-, ., Clear and the full-width Done keep their places (#121).
+
 ## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
 
 ### Done

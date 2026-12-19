@@ -97,18 +97,19 @@ export default function Calculator({
           </p>
           {showSum && <p className="text-[13px] opacity-70 mt-1 tabular">= {result.toFixed(2)}</p>}
         </div>
+        {/* Phone-style digit order (1 2 3 on top), like Splitwise's amount pad. */}
         <div className="grid grid-cols-4 gap-3">
-          {key("7", () => press("7"))}
-          {key("8", () => press("8"))}
-          {key("9", () => press("9"))}
+          {key("1", () => press("1"))}
+          {key("2", () => press("2"))}
+          {key("3", () => press("3"))}
           {key("C", clearTerm, "bg-[#9E3B32] text-white")}
           {key("4", () => press("4"))}
           {key("5", () => press("5"))}
           {key("6", () => press("6"))}
           {key(<BackspaceIcon size={22} />, back, "bg-[#D0BEA3] text-[#1f1f1f]")}
-          {key("1", () => press("1"))}
-          {key("2", () => press("2"))}
-          {key("3", () => press("3"))}
+          {key("7", () => press("7"))}
+          {key("8", () => press("8"))}
+          {key("9", () => press("9"))}
           {key("+", () => press("+"), "bg-[#1f1f1f] text-white")}
           {key("+/−", flipSign)}
           {key("0", () => press("0"))}
