@@ -398,6 +398,22 @@ body {
   scrollbar-width: none;
 }
 
+/* The page scrollers never show a scroll bar (#124). On desktop the bar sat
+   on the window's far right edge, away from the phone-width column. Wheel,
+   trackpad, keyboard and touch scrolling are unaffected. html is the
+   document scroller on pushed pages; .page-slide is each swipe tab's pane. */
+html,
+body,
+.page-slide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.page-slide::-webkit-scrollbar {
+  display: none;
+}
+
 /* Animations */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
