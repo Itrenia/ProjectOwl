@@ -164,8 +164,8 @@ export default function ShareSheet({
       onClose={onClose}
       title={kind === "payer" ? "Paid by" : "Split with"}
       footer={
-        <button type="button" disabled={!balanced} onClick={() => onDone({ mode, selected, values })} className="ds-btn ds-btn-primary w-full">
-          Done
+        <button type="button" disabled={!balanced} onClick={() => onDone({ mode, selected, values })} aria-label="Done" className="ds-btn ds-btn-primary w-full">
+          <CheckIcon size={24} strokeWidth={2.4} />
         </button>
       }
     >
