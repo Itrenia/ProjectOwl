@@ -1,5 +1,16 @@
 # ProjectOwl — Devlog
 
+## 2026-12-19 — Split with rows follow the dark theme (#138)
+
+### Fixed
+- In Night, unselected rows on the Split with sheet were light grey cards
+  with near-white names. The rows, checkboxes, custom split inputs and
+  progress track used hardcoded Cream colours (`bg-white/70`, `#fff`,
+  `#1f1f1f`). They now use the `--ds-*` tokens, and unselected rows use a
+  new `.ds-option-row` class (white @70% on Cream, `--ds-row` on Night),
+  so Cream looks the same as before. The member picker checkbox had the
+  same hardcoded white and now uses `--ds-field`.
+
 ## 2026-12-19 — Hover effect on buttons
 
 ### Done

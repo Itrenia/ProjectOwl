@@ -1104,6 +1104,20 @@ body::before {
 .ds-row-selected {
   background: var(--ds-selected);
 }
+/* Pickable rows (Split with / Paid by): white cards on Cream, raised navy
+   rows on Night, with a hairline that reads on either ground. */
+.ds-option-row {
+  border-color: rgb(31 31 31 / 0.08);
+}
+.ds-option-row:not(.ds-row-selected) {
+  background: rgb(255 255 255 / 0.7);
+}
+:root[data-theme="dark"] .ds-option-row {
+  border-color: var(--ds-card-stroke);
+}
+:root[data-theme="dark"] .ds-option-row:not(.ds-row-selected) {
+  background: var(--ds-row);
+}
 .ds-field {
   background: var(--ds-field);
   border: 1px solid var(--ds-field-stroke);

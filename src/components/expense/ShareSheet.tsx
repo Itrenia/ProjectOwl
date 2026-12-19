@@ -246,7 +246,7 @@ export default function ShareSheet({
           return (
             <li
               key={m.id}
-              className={`flex items-center gap-3 px-3 h-[60px] rounded-[16px] border ${on ? "ds-row-selected border-[rgb(31_31_31/0.06)]" : "bg-white/70 border-[rgb(31_31_31/0.08)]"}`}
+              className={`flex items-center gap-3 px-3 h-[60px] rounded-[16px] border ds-option-row ${on ? "ds-row-selected" : ""}`}
             >
               {multi && (
                 <button type="button" onClick={() => toggle(m.id)} aria-pressed={on} aria-label={`Include ${nameOf(m)}`} className="shrink-0">
@@ -276,7 +276,7 @@ export default function ShareSheet({
                       setTyped(true);
                       setRaw((r) => ({ ...r, [m.id]: e.target.value.replace(unit === "shares" ? /\D/g : /[^\d.]/g, "").slice(0, unit === "shares" ? 3 : undefined) }));
                     }}
-                    className="w-full h-10 rounded-[12px] border border-[rgb(31_31_31/0.15)] bg-white px-3 text-right text-[14px] font-bold text-[#1f1f1f] disabled:opacity-40 outline-none focus:border-[#1f1f1f]"
+                    className="w-full h-10 rounded-[12px] border border-[var(--ds-field-stroke)] bg-[var(--ds-field)] px-3 text-right text-[14px] font-bold text-[var(--ds-ink)] placeholder:text-[var(--ds-faint)] disabled:opacity-40 outline-none focus:border-[var(--ds-ink)]"
                   />
                 </label>
               )}
@@ -286,7 +286,7 @@ export default function ShareSheet({
       </ul>
 
       <div className="mt-6">
-        <div className="h-[6px] rounded-full bg-[rgb(31_31_31/0.1)] overflow-hidden">
+        <div className="h-[6px] rounded-full bg-[var(--ds-field-stroke)] overflow-hidden">
           <div
             className="h-full rounded-full"
             style={{ width: `${total ? Math.min(100, (accounted / total) * 100) : 0}%`, background: left < -0.005 ? "var(--color-negative)" : "var(--color-positive)" }}
@@ -307,7 +307,7 @@ function Box({ on }: { on: boolean }) {
   return (
     <span
       className="w-6 h-6 rounded-[6px] flex items-center justify-center"
-      style={on ? { background: "#1f1f1f", color: "#f5f4f7" } : { border: "1.5px solid rgb(31 31 31 / 0.3)", background: "#fff" }}
+      style={on ? { background: "var(--ds-primary)", color: "var(--ds-on-primary)" } : { border: "1.5px solid var(--ds-disabled)", background: "var(--ds-field)" }}
     >
       {on && <CheckIcon size={15} strokeWidth={2.6} />}
     </span>
