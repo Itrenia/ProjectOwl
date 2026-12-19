@@ -808,6 +808,17 @@ main {
   overscroll-behavior: contain;
 }
 
+/* Divider between swiped pages (#75). Each page after the first draws a
+   hairline and a soft shadow just inside its left edge, so two pages
+   mid-swipe don't merge into one. Inset, so nothing spills onto the page
+   on screen at rest: the edge only comes into view while the track moves.
+   Box-shadow takes no layout space and stays put while the page scrolls. */
+.page-slide + .page-slide {
+  box-shadow:
+    inset 1px 0 0 var(--color-hairline),
+    inset 12px 0 12px -12px rgb(0 0 0 / 0.22);
+}
+
 
 /* Raining cash animation for UP GOOD state */
 .raining-cash {
