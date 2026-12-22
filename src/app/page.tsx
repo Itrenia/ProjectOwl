@@ -1,12 +1,12 @@
 "use client";
 
-import { appFetch } from "@/lib/app-path";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { BalanceSummary } from "@/lib/actions/balances";
 import type { GroupSummary } from "@/lib/actions/groups";
 import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
+import { usePageData } from "@/lib/use-page-data";
 import { ErrorNote, Spinner, usd } from "@/components/ui/kit";
 import GroupSelect from "@/components/ui/GroupSelect";
 
@@ -19,41 +19,26 @@ import GroupSelect from "@/components/ui/GroupSelect";
  */
 export default function HomePage() {
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [balance, setBalance] = useState<BalanceSummary | null>(null);
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [user] = useState<SessionUser | null>(getSessionUser);
   const [overviewGroupId, setOverviewGroupId] = useState("");
-  const [boardGroupId, setBoardGroupId] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [pickedBoardId, setPickedBoardId] = useState("");
 
-  const load = useCallback(() => {
-    const me = getSessionUser();
-    if (!me) return setLoading(false);
-    setUser(me);
-    setError(null);
-    Promise.all([
-      appFetch(`/api/balances?userId=${me.id}`).then((r) => r.json()),
-      appFetch(`/api/groups?userId=${me.id}`).then((r) => r.json()),
-    ])
-      .then(([b, g]) => {
-        if (b.success) setBalance(b.data);
-        else setError(b.error || "Couldn't load your balance");
-        if (g.success) {
-          const active = (g.data as GroupSummary[]).filter((x) => !isClosedGroup(x));
-          setGroups(active);
-          setBoardGroupId((prev) => (active.some((x) => x.id === prev) ? prev : active[0]?.id ?? ""));
-        } else setError((e) => e || g.error || "Couldn't load your groups");
-      })
-      .catch(() => setError("Couldn't reach the server"))
-      .finally(() => setLoading(false));
-  }, []);
+  const balance = usePageData<BalanceSummary>(user && `/api/balances?userId=${user.id}`, "Couldn't load your balance");
+  const allGroups = usePageData<GroupSummary[]>(user && `/api/groups?userId=${user.id}`, "Couldn't load your groups");
+  const error = balance.error ?? allGroups.error;
 
-  useLoadOnEnter("/", load);
+  const groups = useMemo(() => (allGroups.data ?? []).filter((g) => !isClosedGroup(g)), [allGroups.data]);
+  // The first group until one is picked, or if the picked one has closed.
+  const boardGroupId = groups.some((g) => g.id === pickedBoardId) ? pickedBoardId : groups[0]?.id ?? "";
+
+  useLoadOnEnter("/", () => {
+    balance.refresh();
+    allGroups.refresh();
+  });
 
   const overviewNet = overviewGroupId
     ? groups.find((g) => g.id === overviewGroupId)?.yourNet ?? 0
-    : balance?.netBalance ?? 0;
+    : balance.data?.netBalance ?? 0;
 
   const board = useMemo(() => {
     const g = groups.find((x) => x.id === boardGroupId);
@@ -62,7 +47,7 @@ export default function HomePage() {
   }, [groups, boardGroupId]);
   const worst = board.length ? Math.abs(board[0].net) : 1;
 
-  if (loading) return <Spinner />;
+  if (balance.loading || allGroups.loading) return <Spinner />;
   if (!user) return null;
 
   const status = overviewNet > 0.005 ? "UP GOOD" : overviewNet < -0.005 ? "DOWN BAD" : "ALL SQUARE";
@@ -114,7 +99,7 @@ export default function HomePage() {
           <p className="text-[13px] text-[var(--ds-muted)] py-4 text-center">Make a group to start splitting.</p>
         ) : (
           <>
-            <GroupSelect groups={groups} value={boardGroupId} onChange={setBoardGroupId} variant="bar" menuClassName="left-0 right-0 top-[calc(100%+6px)]" />
+            <GroupSelect groups={groups} value={boardGroupId} onChange={setPickedBoardId} variant="bar" menuClassName="left-0 right-0 top-[calc(100%+6px)]" />
             <ol className="mt-3 space-y-1">
               {board.length === 0 && (
                 <li className="text-[13px] text-[var(--ds-muted)] py-4 text-center">Nobody owes anything here.</li>

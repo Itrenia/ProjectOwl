@@ -1,11 +1,12 @@
 "use client";
 
 import { appFetch } from "@/lib/app-path";
-import { useCallback, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { GroupSummary } from "@/lib/actions/groups";
 import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
+import { usePageData } from "@/lib/use-page-data";
 import { ErrorNote, GroupAvatar, PersonAvatar, Sheet, Spinner, groupTone, signedUsd, toneClass } from "@/components/ui/kit";
 import { CheckIcon, ChevronDown, ChevronUp, CloseIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
 import SelectAllButton from "@/components/ui/SelectAllButton";
@@ -17,32 +18,22 @@ import MemberPickerSheet, { type Person } from "@/components/MemberPickerSheet";
  */
 export default function GroupsPage() {
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [user] = useState<SessionUser | null>(getSessionUser);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const load = useCallback(() => {
-    const me = getSessionUser();
-    if (!me) return setLoading(false);
-    setUser(me);
-    Promise.all([
-      appFetch(`/api/groups?userId=${me.id}`).then((r) => r.json()),
-      appFetch(`/api/users`).then((r) => r.json()),
-    ])
-      .then(([g, u]) => {
-        if (g.success) setGroups(g.data);
-        else setError(g.error || "Couldn't load your groups");
-        if (u.success) setPeople((u.data as Person[]).filter((p) => p.id !== me.id));
-      })
-      .catch(() => setError("Couldn't reach the server"))
-      .finally(() => setLoading(false));
-  }, []);
+  const { data: groups = [], error, loading, refresh: refreshGroups } = usePageData<GroupSummary[]>(
+    user && `/api/groups?userId=${user.id}`,
+    "Couldn't load your groups"
+  );
+  // Only New Group needs these, so the list doesn't wait for them.
+  const { data: everyone, refresh: refreshPeople } = usePageData<Person[]>(user && `/api/users?userId=${user.id}`, "Couldn't load your friends");
+  const people = useMemo(() => (everyone ?? []).filter((p) => p.id !== user?.id), [everyone, user]);
 
-  useLoadOnEnter("/groups", load);
+  useLoadOnEnter("/groups", () => {
+    refreshGroups();
+    refreshPeople();
+  });
 
   if (loading) return <Spinner />;
   if (!user) return null;

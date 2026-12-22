@@ -14,7 +14,8 @@ import { scanReceipt } from "@/lib/scan-receipt";
 import { tapError, tapMedium } from "@/lib/haptics";
 import type { GroupSummary } from "@/lib/actions/groups";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
-import { isClosedGroup } from "@/lib/groups-view";
+import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
+import { usePageData } from "@/lib/use-page-data";
 import GroupSelect from "./ui/GroupSelect";
 import { BackPill, CancelButton, MoneyCurrency } from "./ui/kit";
 import { BASE_CURRENCY, CURRENCIES, formatMoney, formatRate, inOriginalCurrency, isForeign, isSupportedCurrency, isValidRate } from "@/lib/currency";
@@ -66,8 +67,11 @@ export default function ExpenseComposer({
   const queryGroupId = searchParams.get("groupId") || "";
   const isEdit = !!editing;
 
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [user] = useState<SessionUser | null>(getSessionUser);
+  const { data: allGroups, refresh: refreshGroups } = usePageData<GroupSummary[]>(
+    user && `/api/groups?userId=${user.id}`,
+    "Couldn't load your groups"
+  );
 
   // A foreign-currency expense is edited in the currency it was entered in;
   // the API converts it to the base currency again on save (#141).
@@ -101,17 +105,20 @@ export default function ExpenseComposer({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    const me = getSessionUser();
-    if (!me) return;
-    setUser(me);
-    setPayer((p) => (p.selected.length ? p : { mode: "simple", selected: [me.id], values: {} }));
-    appFetch(`/api/groups?userId=${me.id}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setGroups((json.data as GroupSummary[]).filter((g) => !isClosedGroup(g) || g.id === editing?.groupId));
-      })
-      .catch(() => {});
-  }, [editing?.groupId]);
+    if (user) setPayer((p) => (p.selected.length ? p : { mode: "simple", selected: [user.id], values: {} }));
+  }, [user]);
+
+  // Fetched as soon as the form exists, so swiping to it finds it ready, and
+  // again each time the tab is opened.
+  useEffect(() => refreshGroups(), [refreshGroups]);
+  useLoadOnEnter("/transactions/new", refreshGroups);
+
+  // The picked group stays listed even if a refresh finds it has closed:
+  // losing it would empty the split of a half-entered expense.
+  const groups = useMemo(
+    () => (allGroups ?? []).filter((g) => !isClosedGroup(g) || g.id === groupId || g.id === editing?.groupId),
+    [allGroups, groupId, editing?.groupId]
+  );
 
   // ?groupId= from a group page's ADD.
   useEffect(() => {

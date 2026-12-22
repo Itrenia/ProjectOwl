@@ -25,6 +25,7 @@
     "test:access-mode": "tsx --test scripts/run-access-mode-tests.ts",
     "test:group-edit": "tsx --test scripts/run-group-edit-tests.ts",
     "test:authz": "tsx --test scripts/run-authz-tests.ts",
+    "test:page-cache": "tsx --test scripts/run-page-cache-tests.ts",
     "test:split": "tsx --test scripts/run-split-tests.ts",
     "test:currency": "tsx --test scripts/run-currency-tests.ts"
   },

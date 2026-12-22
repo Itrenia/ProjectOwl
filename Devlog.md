@@ -1,5 +1,32 @@
 # ProjectOwl — Devlog
 
+## 2026-12-22 — Page data kept in memory between tabs (#148)
+
+### Done
+- Home, Groups, Activity and New Expense share one in-memory copy of their
+  data. A tab you come back to draws the last known answer at once and
+  refreshes behind it; the spinner only shows when there is nothing to draw.
+- `/api/groups` is asked for once per app open instead of once each by Home
+  and the composer (the amplifier in the 2026-08-14 entry).
+- The Groups list no longer waits for `/api/users`; only New Group needs it.
+- A failed refresh keeps the last figures on screen under the error note.
+- `npm run test:page-cache` (7 cases, in-memory).
+
+### Architecture decisions
+- A small store (`src/lib/page-cache.ts`) and hook (`use-page-data.ts`), not
+  SWR: the pages already decide when to refresh (`useLoadOnEnter`), so all
+  that was missing was somewhere to keep the answer.
+- `appFetch` drops everything remembered after any write to transactions,
+  settlements, groups or invites, so a new save button can't forget to. It
+  drops on failure too, because a request that timed out may have saved.
+- After a drop the next tab waits for real numbers rather than showing the
+  old ones, and an answer that was already on its way is fetched again.
+- The composer keeps the picked group listed even if a background refresh
+  finds it has closed, since losing it would empty a half-entered split.
+- Memory only, never storage: sign-in and sign-out both reload the page,
+  which clears it. A 401 clears it as well.
+- Group, Settle Up, Transactions and Record Payment still fetch on open.
+
 ## 2026-12-19 — Expenses in other currencies (#141)
 
 ### Done
