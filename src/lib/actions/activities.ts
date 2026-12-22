@@ -1,5 +1,4 @@
 import { getDb, schema } from "@/lib/db";
-import { publicUserColumns } from "@/lib/db/public-user";
 import { eq, desc, inArray } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
@@ -70,50 +69,40 @@ export async function getActivitiesForUser(userId: string, limit = 50): Promise<
     .orderBy(desc(schema.activities.createdAt))
     .limit(limit);
 
-  // Resolve names with small lookup caches (feed sizes are tiny).
-  const userCache = new Map<string, string>();
-  const userName = async (id: string | null): Promise<string | null> => {
-    if (!id) return null;
-    if (!userCache.has(id)) {
-      const u = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, id)))[0];
-      userCache.set(id, u?.name ?? "Unknown");
-    }
-    return userCache.get(id)!;
-  };
-  const groupCache = new Map<string, string>();
-  const groupName = async (id: string): Promise<string> => {
-    if (!groupCache.has(id)) {
-      const g = (await db.select().from(schema.groups).where(eq(schema.groups.id, id)))[0];
-      groupCache.set(id, g?.name ?? "Unknown group");
-    }
-    return groupCache.get(id)!;
-  };
-  const txCache = new Map<string, string | null>();
-  const txTitle = async (id: string | null): Promise<string | null> => {
-    if (!id) return null;
-    if (!txCache.has(id)) {
-      const t = (await db.select().from(schema.transactions).where(eq(schema.transactions.id, id)))[0];
-      txCache.set(id, t?.title ?? null);
-    }
-    return txCache.get(id)!;
-  };
+  if (rows.length === 0) return [];
 
-  const result: ActivityWithDetails[] = [];
-  for (const a of rows) {
-    result.push({
-      id: a.id,
-      type: a.type as ActivityType,
-      userId: a.userId,
-      userName: (await userName(a.userId))!,
-      relatedUserId: a.relatedUserId,
-      relatedUserName: await userName(a.relatedUserId),
-      amount: a.amount,
-      groupId: a.groupId,
-      groupName: await groupName(a.groupId),
-      transactionId: a.transactionId,
-      transactionTitle: await txTitle(a.transactionId),
-      createdAt: a.createdAt,
-    });
-  }
-  return result;
+  // Resolve every name in one parallel batch, however long the feed is.
+  const present = (id: string | null): id is string => id !== null;
+  const userIds = [...new Set(rows.flatMap((a) => [a.userId, a.relatedUserId]).filter(present))];
+  const feedGroupIds = [...new Set(rows.map((a) => a.groupId))];
+  const txIds = [...new Set(rows.map((a) => a.transactionId).filter(present))];
+
+  const [users, groups, transactions] = await Promise.all([
+    db.select({ id: schema.users.id, name: schema.users.name })
+      .from(schema.users).where(inArray(schema.users.id, userIds)),
+    db.select({ id: schema.groups.id, name: schema.groups.name })
+      .from(schema.groups).where(inArray(schema.groups.id, feedGroupIds)),
+    txIds.length > 0
+      ? db.select({ id: schema.transactions.id, title: schema.transactions.title })
+          .from(schema.transactions).where(inArray(schema.transactions.id, txIds))
+      : [],
+  ]);
+  const userNames = new Map(users.map((u) => [u.id, u.name]));
+  const groupNames = new Map(groups.map((g) => [g.id, g.name]));
+  const txTitles = new Map(transactions.map((t) => [t.id, t.title]));
+
+  return rows.map((a) => ({
+    id: a.id,
+    type: a.type as ActivityType,
+    userId: a.userId,
+    userName: userNames.get(a.userId) ?? "Unknown",
+    relatedUserId: a.relatedUserId,
+    relatedUserName: a.relatedUserId ? userNames.get(a.relatedUserId) ?? "Unknown" : null,
+    amount: a.amount,
+    groupId: a.groupId,
+    groupName: groupNames.get(a.groupId) ?? "Unknown group",
+    transactionId: a.transactionId,
+    transactionTitle: a.transactionId ? txTitles.get(a.transactionId) ?? null : null,
+    createdAt: a.createdAt,
+  }));
 }
