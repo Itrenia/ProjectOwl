@@ -142,7 +142,7 @@ export default function SettingsTab({
         <ul className="space-y-1.5">
           {members.map((m) => (
             <li key={m.id} className="ds-row flex items-center gap-3 pl-2 pr-1.5 h-[38px] !rounded-[10px]">
-              <PersonAvatar name={m.id === meId ? "You" : m.name} size={26} />
+              <PersonAvatar name={m.name} size={26} />
               <span className="flex-1 text-[13.5px]">{m.id === meId ? "You" : m.name}</span>
               {m.id === group.createdByUserId ? (
                 <span className="text-[10.5px] text-[var(--ds-muted)] pr-2">Admin</span>

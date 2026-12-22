@@ -1,5 +1,324 @@
 # ProjectOwl — Devlog
 
+## 2026-12-22 — Perf: Activity feed name lookups batched (#146)
+
+### Done
+- `getActivitiesForUser` looked up each row's user, group and expense title
+  one query at a time, so a full 50-row feed made 50+ serial round trips. It
+  now collects the distinct ids and runs three `IN` queries in parallel
+  (users, groups, transactions): 5 queries in 3 serial steps at any feed
+  length. Output is unchanged. Closes the item deferred on 2026-07-23.
+- `npm run test:group-edit` checks the resolved names and the query count.
+
+## 2026-12-22 — Hub session check cached for a minute (#147)
+
+### Done
+- `verifyHubSession` keeps each verified user in memory for 60 seconds, so
+  most API requests in Telegram mode skip the HTTPS call to Hub's
+  `/api/session`. Misses behave as before.
+
+### Architecture decisions
+- Keyed by SHA-256 of the cookie and filled only after Hub approves it, so the
+  cache holds no usable tokens and a forged cookie always goes to Hub.
+- 401/403, outages and renewals are not cached. A renewal carries a new cookie,
+  and a cached copy would either drop it or keep re-sending it.
+- The map lives on `globalThis`, so it doesn't depend on route bundles sharing
+  a module instance. It is still per Vercel instance: a cold one asks Hub once.
+- Cost: once Hub notices someone left the group (up to 24h, unchanged), Owl
+  can lag by another 60 seconds. Signing out is unaffected, because it clears
+  the cookie from the browser and Hub sessions were never revocable server-side.
+
+## 2026-12-22 — Screens show without waiting for the login check (#145)
+
+### Done
+- With a user already cached in `sessionStorage`, `AppShell` renders the page
+  straight away and runs `GET /api/auth/me` in the background, so page data
+  loads alongside the check instead of after it. With nothing cached, it waits
+  for the check as before.
+- If the check says signed out, the login screen replaces the page. If it
+  finds a different account, everything under the shell remounts as that user
+  (`key={user.id}`), because pages read the cached user once on mount.
+- Local demo server with 90ms added to every API call: median time from the
+  check starting to Home's data showing went from 334ms to 246ms (15 reloads
+  each), which is the one round trip saved.
+
+### Fixed
+- `fetchSessionUser` treated a server error from `/api/auth/me` as signed out
+  and cleared the cache. With the page already on screen that would throw the
+  user out over a brief outage, so a failed check now keeps the cached user,
+  the same as a network failure did. Only a successful "no user" signs out.
+
+### Known / deferred
+- `sessionStorage` lasts as long as the tab. Refreshes and full page loads in
+  the same tab get faster; a new tab, or an app the phone has fully closed,
+  has nothing cached and still waits for the check.
+
+## 2026-12-22 — Page data kept in memory between tabs (#148)
+
+### Done
+- Home, Groups, Activity and New Expense share one in-memory copy of their
+  data. A tab you come back to draws the last known answer at once and
+  refreshes behind it; the spinner only shows when there is nothing to draw.
+- `/api/groups` is asked for once per app open instead of once each by Home
+  and the composer (the amplifier in the 2026-08-14 entry).
+- The Groups list no longer waits for `/api/users`; only New Group needs it.
+- A failed refresh keeps the last figures on screen under the error note.
+- `npm run test:page-cache` (7 cases, in-memory).
+
+### Architecture decisions
+- A small store (`src/lib/page-cache.ts`) and hook (`use-page-data.ts`), not
+  SWR: the pages already decide when to refresh (`useLoadOnEnter`), so all
+  that was missing was somewhere to keep the answer.
+- `appFetch` drops everything remembered after any write to transactions,
+  settlements, groups or invites, so a new save button can't forget to. It
+  drops on failure too, because a request that timed out may have saved.
+- After a drop the next tab waits for real numbers rather than showing the
+  old ones, and an answer that was already on its way is fetched again.
+- The composer keeps the picked group listed even if a background refresh
+  finds it has closed, since losing it would empty a half-entered split.
+- Memory only, never storage: sign-in and sign-out both reload the page,
+  which clears it. A 401 clears it as well.
+- Group, Settle Up, Transactions and Record Payment still fetch on open.
+
+## 2026-12-19 — Expenses in other currencies (#141)
+
+### Done
+- New Expense has a Currency field (19 currencies, SGD default). Picking
+  another one shows an "SGD per 1 JPY" rate, prefilled from the ECB rate for
+  the expense date via `GET /api/fx` (Frankfurter, free, no key) and always
+  editable. VND and TWD have no ECB rate, so the rate is typed. The line under
+  it shows the SGD total ("≈ $104.40 SGD · ECB rate on 2026-12-19").
+- The whole composer works in the chosen currency: amount, Paid by, Split
+  with (even, amount, %, shares) and ItreAI items all format as JP¥, MYR, US$
+  etc. through a `MoneyCurrency` context and `useMoney()` in `ui/kit.tsx`.
+- Expense rows say "You paid JP¥12,000"; your owed/owe figure stays SGD.
+  View Expense shows the original amount, splits, payers and receipt items,
+  with "$104.40 SGD at 1 JPY = 0.0087 SGD" under the amount. Edit reopens in
+  the original currency with the saved rate.
+- ItreAI asks the model for the receipt's currency and preselects it.
+- `npm run test:currency` (9 cases, PGlite round trip included).
+
+### Architecture decisions
+- Convert at save, not at read. The client sends every amount in the entered
+  currency; after the usual validation, `prepareCurrency` in
+  `src/lib/currency.ts` converts payers and shares to SGD. `share_amount` and
+  `amount_paid`, the only columns balances read, stay SGD, so simplify,
+  settle-up and every balance path are untouched.
+- Payers and shares are each apportioned from one rounded SGD total by
+  largest remainder (`apportionCents`), so sum(paid) = sum(owed) = total to
+  the cent. Converting row by row would bring back the unsettleable cent from
+  the 2026-08-12 entry.
+- Originals are stored beside the converted figures (migration 0008:
+  `transactions.currency/original_amount/exchange_rate`,
+  `participants.original_share_amount`,
+  `transaction_payers.original_amount_paid`) so editing never has to divide
+  back by the rate. Items and item assignments stay in the original currency,
+  as printed. All null for an SGD expense; client-sent originals are stripped.
+- One home currency for every group (SGD, `BASE_CURRENCY`), not a base
+  currency per group: Home adds balances up across groups, which only works
+  in one currency. Payments and settle-up are SGD only; the API refuses a
+  foreign-currency payment.
+- The Dec 6 design review had removed a currency picker; this brings one back
+  at jq's request.
+
+## 2026-12-19 — Split with rows follow the dark theme (#138)
+
+### Fixed
+- In Night, unselected rows on the Split with sheet were light grey cards
+  with near-white names. The rows, checkboxes, custom split inputs and
+  progress track used hardcoded Cream colours (`bg-white/70`, `#fff`,
+  `#1f1f1f`). They now use the `--ds-*` tokens, and unselected rows use a
+  new `.ds-option-row` class (white @70% on Cream, `--ds-row` on Night),
+  so Cream looks the same as before. The member picker checkbox had the
+  same hardcoded white and now uses `--ds-field`.
+
+## 2026-12-19 — Hover effect on buttons
+
+### Done
+- On desktop, every clickable control (buttons, links, tabs, switches) fades
+  to 78% opacity on hover over 150ms. One rule in `globals.css` (base layer),
+  so new buttons get it for free; `.ds-btn` and the `.pressable*` classes
+  list `opacity` in their own transitions so it eases there too.
+- Not applied where a click does nothing: the current bottom-nav tab, a
+  selected tab or segment, disabled or `aria-disabled` controls and
+  `.ds-locked`. `.no-hover` opts an element out (used on the full-screen
+  camera placeholder in ItreAI).
+
+### Architecture decisions
+- Opacity, not a colour or brightness change: it reads the same on ink pills,
+  glass chips, bare text links and whole-row buttons in both themes. The
+  light-mode primary is near-black, so `brightness()` can't darken it.
+- Gated by `@media (hover: hover) and (pointer: fine)`: touch browsers leave
+  `:hover` stuck after a tap, so phones keep only the `:active` press.
+
+## 2026-12-19 — Calculator: phone-style digit order
+
+### Done
+- Digits on the amount calculator now run 1 2 3 / 4 5 6 / 7 8 9 top to
+  bottom, with 0 on the bottom row, matching Splitwise (which uses the
+  phone's own number pad). Only the digit rows swapped; C, backspace, +,
+  +/-, ., Clear and the full-width Done keep their places (#121).
+
+## 2026-12-19 — "View Group Expenses" under the Down Bad Leaderboard
+
+### Done
+- Home's Down Bad Leaderboard ends with a "View Group Expenses" button that
+  opens the leaderboard's selected group on its Expenses tab, instead of
+  Groups → pick group (#72). Hidden when there are no active groups.
+
+## 2026-12-19 — X and check icons instead of Cancel / Done text (#73)
+
+### Done
+- Screen-header Cancel buttons (New Expense, ItreAI finish step, ItreAI
+  assign, Record Payment) are now a round X button: shared `CancelButton` in
+  `src/components/ui/kit.tsx`.
+- Done buttons show a check icon: calculator, Paid by / Split with sheet,
+  member picker (editing), ItreAI assign. ItreAI assign still shows its
+  blocker text ("Done (2 unclaimed)") while Done is locked.
+- Icon-only buttons keep "Cancel" / "Done" as their aria-label.
+- Left as text: confirm popups (Cancel + action pair) and the camera
+  screen's Cancel / Take again / Next row.
+
+## 2026-12-19 — Bottom nav: icons only, round active indicator
+
+### Done
+- `BottomNav` tabs dropped their text labels (and the "ADD" caption under
+  the raised + button); each tab is just its icon. Labels stay as
+  `aria-label`s so screen readers still announce Home / Groups / Activity /
+  Settings.
+- The active tab sits on a 48px round Penna dot instead of a rounded
+  rectangle filling the tab, and its icon strokes slightly heavier.
+  Bar size and `--nav-clearance` are unchanged.
+
+## 2026-12-19 — Page scroll bar hidden (#124)
+
+### Done
+- The page scrollers (`html`/`body` and each swipe tab's `.page-slide`) no
+  longer show a scroll bar. On desktop it sat on the window's far right edge,
+  away from the phone-width column. Same `scrollbar-width: none` +
+  `::-webkit-scrollbar` approach as `.no-scrollbar`, so it covers Chrome,
+  Safari and Firefox. Scrolling by wheel, trackpad, keyboard and touch is
+  unchanged.
+
+### Architecture decisions
+- Always hidden, not a Settings toggle: the app is phone-first, where the bar
+  is already an overlay, and a toggle would be a setting nobody needs.
+  Inner scrollers (sheets, lists) keep their bars.
+
+## 2026-12-19 — New expenses split evenly across the group by default
+
+### Done
+- A new expense no longer starts split with nobody (#81). Until "Split with"
+  is opened, the split is everyone in the picked group, evenly, like
+  Splitwise. Changing group re-defaults to the new group's members.
+- The split chip reads "Split evenly (N)" with a "Tap to change" line and a
+  chevron, so it's clearer that it opens the picker.
+
+## 2026-12-19 — Divider between swiped pages
+
+### Fixed
+- Swiping between the paged tabs showed no edge between the two pages, so
+  they looked merged (#75). Each page after the first now draws an inset
+  hairline (`--color-hairline`) plus a soft shadow on its left edge
+  (`.page-slide + .page-slide` in `globals.css`). Inset on purpose: an
+  outset shadow spilled 1px plus blur onto the page on screen at rest; inset,
+  the edge only comes into view while the track moves. Checked mid-swipe and
+  at rest at 375×812 in light and dark.
+
+## 2026-12-19 — ItreAI: assign an item to several people in one tap
+
+### Done
+- The ItreAI assign screen's people row is now multiselect: tap names to add
+  or remove them (ticked chips), "Assigning for" lists everyone selected, and
+  a Clear link empties the selection.
+- With several people selected, one tap on an item (or a unit) puts all of
+  them on it, split evenly; tapping again takes them all off. If only some of
+  the selected are already on, the tap adds the rest. Anyone else on the item
+  stays put.
+- Item highlight marks rows where every selected person is on.
+- Allocation fixtures `multiselect-one-tap-shares`,
+  `multiselect-tap-again-removes`, `multiselect-partial-overlap-adds` replay
+  taps through the new `toggleAssignees` (fixtures take an optional `taps`
+  list). Allocation 22/22, `tsc --noEmit` clean.
+
+### Architecture decisions
+- The tap rule lives in `toggleAssignees` in `src/lib/allocation.ts`, not the
+  component, so the tests check the same code the screen runs.
+
+## 2026-12-19 — Split by shares
+
+### Done
+- Custom Split has a third unit, Shares, beside Amount and %
+  (`ShareSheet.tsx`, split sheet only; Paid by keeps Amount / %). Each ticked
+  person gets a whole-number share count (default 1, max 999) and pays
+  total × shares ÷ all shares, shown live next to the count. 0 shares means
+  not part of the split.
+- Rounding goes through `sharesSplit` in `src/lib/split.ts`: pennies land on
+  the last counted person, the same rule as the even split (`evenShares` now
+  delegates to it). `npm run test:split` covers it.
+- A shares split follows the total: changing the amount after picking shares
+  re-divides instead of leaving a gap.
+- The form, the expense view and the edit form label it "Split by shares".
+
+### Architecture decisions
+- Share counts are stored as `participants.shares` (nullable integer,
+  migration 0007), because amounts can't be turned back into counts
+  reliably. `share_amount` is still the only thing balances read; `shares` is
+  only there so editing reopens the sheet in Shares, even when the counts are
+  all equal. The API rejects partial or non-integer counts (1 to 1000) and
+  shares on a payment.
+
+## 2026-12-18 — Calculator: +/- key, Done becomes a full-width bar
+
+### Done
+- New +/- key left of 0 flips the sign of the current term, so a discount
+  can be taken off a sum ("63+-5" shows as "63−5" = 58).
+- Bottom key row is +/- · 0 · . · Clear (all the same size); Done moved
+  below it as a full-width bar so it's still under the thumb. C stays.
+- A negative total is saved as 0.
+
+## 2026-12-18 — Calculator: Done moved to the bottom right
+
+### Done
+- The amount calculator's Done button left the header and is now the bottom
+  right key (green), next to Clear, so it's under the thumb. Clear shrank
+  from two columns to one to make room.
+
+## 2026-12-18 — Select all / Unselect all on every people picker
+
+### Done
+- Shared `src/components/ui/SelectAllButton.tsx`, used by Split with (Even and
+  Custom), Paid by → Multiple People, New Group's Quick add, and the member
+  picker sheet (New Group, group Settings, Transactions → Involving).
+- It only changes the people on screen: with a search typed, picks hidden by
+  the search are kept.
+- Transactions → Involving now opens the picker with the current people
+  ticked, so they can be unticked there. It used to hide them.
+
+### Fixed
+- The member picker couldn't confirm an empty list, so unticking everyone in
+  New Group was impossible to save. When it opens with people ticked, its
+  button is now "Done" and always enabled.
+- Custom split: unticking everyone forgets typed figures, so re-ticking starts
+  from an even split instead of stale amounts.
+
+## 2026-12-11 — Avatars use your real name; Activity no longer hides its last rows
+
+### Fixed
+- Your avatar showed "Y" everywhere because screens passed the "You" label to
+  `PersonAvatar`. Text still reads "You"; avatars now get the real name
+  (Paid-by chip, split people, payer/split sheets, item chips, balances,
+  settle plan, group members, share sheet, Record Payment, transaction
+  filters). `PaidSplitCard` takes `payerAvatarName` and `splitPeople` as
+  `{ label, name }`.
+- Swipe-paged tabs (Home, Groups, Activity, Settings, New expense): long pages
+  left their last rows under the nav island even when scrolled to the end.
+  `.page-slider-container main` was `height: 100%`, so content overflowed
+  `<main>` and the pane's `--nav-clearance` padding landed after main's box,
+  not after the content. Now `height: auto; min-height: 100%` — short pages
+  still don't rubber-scroll (#67). Checked every page at 375×812: no hidden
+  content, no stray horizontal overflow.
+
 ## 2026-12-11 — QR code for the group invite link
 
 ### Done
@@ -728,6 +1047,7 @@ security 35/35 throughout.
   `getActivitiesForUser` doesn't return it, so "you lent $X" would need a
   backend change.
 - Not exercised on hardware beyond the reports that prompted these fixes.
+
 ## 2026-08-14 — A stale socket on the only DB connection hung every request
 
 Reported as production hanging "once in a while", then recovering on its own.
@@ -1049,6 +1369,7 @@ the parameter is a pure cache-buster and safe to normalise away.
   passed because its fixtures used bare chunk paths, which production never
   serves. The new `deployment-stamp` case appends `?dpl` the way Vercel does
   and fails (`TypeError: Failed to fetch`) against the previous worker.
+
 ## 2026-08-14 — The receipt scan could hang forever
 
 Reported as scans being very slow or unresponsive after a new build. Not
@@ -1109,6 +1430,7 @@ caching — `/api/receipts/extract` is a POST, and the service worker returns on
 - Not verified here: the downscale itself needs a real browser (canvas +
   `createImageBitmap`), and EXIF rotation needs a phone photo. Worth one pass
   on a real device before trusting it.
+
 ## 2026-08-14 — A deploy could blank the app for open tabs
 
 Reported as `TypeError: Failed to fetch at cacheFirst (/sw.js:116:26)` after a
@@ -2269,6 +2591,7 @@ and the tests exercise the *same* code path — the same pattern as
 ### Verification
 - `tsc --noEmit` clean; `test:security` 26/26, `test:simplify` 10/10,
   `test:allocation` 10/10, `test:settlement` 8/8.
+
 ## 2026-07-19 — Payments: transactions of type "payment" (branch: payment)
 
 ### Done

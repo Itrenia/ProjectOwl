@@ -4,6 +4,7 @@ import { eq, desc, and, inArray, getTableColumns } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
 import { logActivity } from "./activities";
+import { isForeign } from "@/lib/currency";
 
 
 export type Transaction = typeof schema.transactions.$inferSelect;
@@ -11,7 +12,9 @@ export type Transaction = typeof schema.transactions.$inferSelect;
 export interface TransactionWithDetails extends Transaction {
   items: (typeof schema.transactionItems.$inferSelect)[];
   paidByUser: PublicUser | undefined;
-  participants: { user: PublicUser; shareAmount: number }[];
+  /** `shares` is set only when the expense was split by shares; it is
+   *  descriptive (for reopening the editor) — shareAmount drives balances. */
+  participants: { user: PublicUser; shareAmount: number; shares?: number; originalShareAmount?: number | null }[];
   itemAssignments: (typeof schema.itemAssignments.$inferSelect & { userName: string })[];
   userShare: number; // current user's share
   groupName: string | null;
@@ -20,7 +23,7 @@ export interface TransactionWithDetails extends Transaction {
   /** Everyone who contributed. Length > 1 means the bill went across several
    *  cards, and the single-payer "pay them back" shortcut no longer applies —
    *  the debt is owed to each payer in proportion to what they put in. */
-  payers: { user: PublicUser | undefined; amountPaid: number }[];
+  payers: { user: PublicUser | undefined; amountPaid: number; originalAmountPaid?: number | null }[];
 }
 
 export interface CreateTransactionInput {
@@ -35,7 +38,15 @@ export interface CreateTransactionInput {
   /** Everyone who contributed, when one bill was settled across several cards.
    *  Must sum to `totalAmount`. Omit for the ordinary single-payer case — a
    *  row is then written from `paidByUserId` for the full amount. */
-  payers?: { userId: string; amountPaid: number }[];
+  payers?: { userId: string; amountPaid: number; originalAmountPaid?: number }[];
+  /** ISO 4217 code when entered in a foreign currency (#141). The client sends
+   *  every amount in that currency; the API converts payers and shares to the
+   *  base currency (see `convertToBase`) before they reach the actions. */
+  currency?: string;
+  /** Base units per 1 unit of `currency`. Required with a foreign currency. */
+  exchangeRate?: number;
+  /** Set by the API's conversion: the total as entered. */
+  originalAmount?: number;
   /** The group this transaction happens in — every transaction lives in a group. */
   groupId: string;
   transactionDate: string;
@@ -46,13 +57,24 @@ export interface CreateTransactionInput {
     quantity: number;
     price: number;
   }[];
-  participants: { userId: string; shareAmount: number }[];
+  /** `shares`: optional whole-number share count when split by shares. */
+  participants: { userId: string; shareAmount: number; shares?: number; originalShareAmount?: number }[];
   /** Optional item-level assignments from receipt scanning.
    *  Each entry ties a user to a specific item and their share of that item's price. */
   itemAssignments?: {
     userId: string;
     shareAmount: number;
   }[][]; // index matches items[] — array of assignments per item
+}
+
+/** The transaction row's currency columns: all null for a base-currency expense. */
+function currencyColumns(input: CreateTransactionInput) {
+  const foreign = isForeign(input.currency) && input.originalAmount != null && input.exchangeRate != null;
+  return {
+    currency: foreign ? input.currency! : null,
+    originalAmount: foreign ? input.originalAmount! : null,
+    exchangeRate: foreign ? input.exchangeRate! : null,
+  };
 }
 
 type DbTx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -84,6 +106,7 @@ async function writeTransactionRows(tx: DbTx, txId: string, input: CreateTransac
       transactionId: txId,
       userId: payer.userId,
       amountPaid: payer.amountPaid,
+      originalAmountPaid: "originalAmountPaid" in payer ? payer.originalAmountPaid ?? null : null,
     });
   }
 
@@ -130,6 +153,8 @@ async function writeTransactionRows(tx: DbTx, txId: string, input: CreateTransac
       transactionId: txId,
       userId: participant.userId,
       shareAmount: participant.shareAmount,
+      shares: participant.shares ?? null,
+      originalShareAmount: participant.originalShareAmount ?? null,
     });
   }
 }
@@ -148,6 +173,7 @@ export async function updateTransaction(id: string, input: CreateTransactionInpu
       .set({
         title: input.title,
         totalAmount: input.totalAmount,
+        ...currencyColumns(input),
         paidByUserId: input.paidByUserId,
         groupId: input.groupId,
         transactionDate: input.transactionDate,
@@ -181,6 +207,7 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
       title: input.title,
       type: input.type ?? "expense",
       totalAmount: input.totalAmount,
+      ...currencyColumns(input),
       paidByUserId: input.paidByUserId,
       groupId: input.groupId,
       transactionDate: input.transactionDate,
@@ -237,7 +264,12 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
   const userShares = [];
   for (const p of participantRows) {
     const user = (await db.select(publicUserColumns).from(schema.users).where(eq(schema.users.id, p.userId)))[0];
-    userShares.push({ user: user!, shareAmount: p.shareAmount });
+    userShares.push({
+      user: user!,
+      shareAmount: p.shareAmount,
+      ...(p.shares != null ? { shares: p.shares } : {}),
+      ...(p.originalShareAmount != null ? { originalShareAmount: p.originalShareAmount } : {}),
+    });
   }
 
   // Load item-level assignments with user names
@@ -273,7 +305,7 @@ export async function getTransaction(id: string, currentUserId?: string): Promis
     : [];
   const payerById = new Map(payerUsers.map((u) => [u.id, u]));
   const payers = payerRows.length
-    ? payerRows.map((r) => ({ user: payerById.get(r.userId), amountPaid: r.amountPaid }))
+    ? payerRows.map((r) => ({ user: payerById.get(r.userId), amountPaid: r.amountPaid, originalAmountPaid: r.originalAmountPaid }))
     // Pre-multi-payer rows: the primary payer covered the whole thing.
     : [{ user: paidByUser, amountPaid: tx.totalAmount }];
 
@@ -405,12 +437,15 @@ export async function getTransactions(params: {
         ? payersByTx.get(tx.id)!.map((r) => ({
             user: usersById.get(r.userId),
             amountPaid: r.amountPaid,
+            originalAmountPaid: r.originalAmountPaid,
           }))
         // Pre-multi-payer rows: the primary payer covered the whole thing.
         : [{ user: usersById.get(tx.paidByUserId), amountPaid: tx.totalAmount }],
       participants: participantRows.map((p) => ({
         user: usersById.get(p.userId)!,
         shareAmount: p.shareAmount,
+        ...(p.shares != null ? { shares: p.shares } : {}),
+        ...(p.originalShareAmount != null ? { originalShareAmount: p.originalShareAmount } : {}),
       })),
       itemAssignments: (assignmentsByTx.get(tx.id) ?? []).map(({ transactionId: _txId, ...a }) => ({
         ...a,

@@ -91,7 +91,14 @@ export const transactions = pgTable("transactions", {
   // "payment" = a direct user→user payment: paid_by pays the sole
   // participant, which reduces what the payer owes them.
   type: text("type").notNull().default("expense"),
-  totalAmount: doublePrecision("total_amount").notNull(),
+  totalAmount: doublePrecision("total_amount").notNull(), // always base currency (SGD)
+  // Multi-currency (#141): set only when the expense was entered in another
+  // currency. total_amount and every share/payer amount are then the
+  // converted base-currency figures; original_amount is what was entered and
+  // exchange_rate is base units per 1 unit of `currency`. Null = base currency.
+  currency: text("currency"),
+  originalAmount: doublePrecision("original_amount"),
+  exchangeRate: doublePrecision("exchange_rate"),
   paidByUserId: text("paid_by_user_id").notNull().references(() => users.id),
   groupId: text("group_id").references(() => groups.id), // nullable in DB, required by the API
   transactionDate: text("transaction_date").notNull(),
@@ -128,6 +135,8 @@ export const participants = pgTable("participants", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id),
   shareAmount: doublePrecision("share_amount").notNull(), // dollar amount of this share
+  shares: integer("shares"), // whole-number share count when split by shares; null for every other split
+  originalShareAmount: doublePrecision("original_share_amount"), // share in the transaction's own currency; null when it is the base
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
   index("idx_participants_transaction").on(t.transactionId),
@@ -148,6 +157,7 @@ export const transactionPayers = pgTable("transaction_payers", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id),
   amountPaid: doublePrecision("amount_paid").notNull(),
+  originalAmountPaid: doublePrecision("original_amount_paid"), // in the transaction's own currency; null when it is the base
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
   index("idx_transaction_payers_transaction").on(t.transactionId),

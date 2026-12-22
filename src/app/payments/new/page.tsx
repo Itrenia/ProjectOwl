@@ -7,7 +7,7 @@ import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { GroupPage, GroupSummary } from "@/lib/actions/groups";
 import { isClosedGroup } from "@/lib/groups-view";
 import GroupSelect from "@/components/ui/GroupSelect";
-import { PersonAvatar, usd } from "@/components/ui/kit";
+import { CancelButton, PersonAvatar, usd } from "@/components/ui/kit";
 import Calculator from "@/components/expense/Calculator";
 import DateField, { todayYmd } from "@/components/expense/DateField";
 import { AmountCard, FieldLabel } from "@/components/expense/parts";
@@ -130,7 +130,7 @@ function RecordPayment() {
     <main className="ds-page min-h-full flex flex-col">
       <div className="flex items-center justify-between mt-6 mb-5">
         <h1 className="ds-title">Record Payment</h1>
-        <button type="button" onClick={() => router.back()} className="ds-btn ds-btn-ghost !h-10 !w-[124px] !text-[13px]">Cancel</button>
+        <CancelButton onClick={() => router.back()} />
       </div>
 
       <AmountCard amount={amount} hint="Tap to change the amount" onTap={() => setCalc(true)} />
@@ -179,7 +179,7 @@ function RecordPayment() {
       {to && (
         <div className="ds-card !rounded-[20px] flex items-center gap-4 px-4 py-4 mt-6">
           <span className="flex items-center gap-1 shrink-0">
-            <PersonAvatar name="You" size={40} />
+            <PersonAvatar name={user.name} size={40} />
             <span className="text-[var(--ds-muted)]">→</span>
             <PersonAvatar name={to.name} size={40} />
           </span>

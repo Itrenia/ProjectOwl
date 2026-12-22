@@ -9,6 +9,7 @@ import { createTimer } from "@/lib/server-timing";
 import { CODES, ERROR_MESSAGES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 import { debugEndpointsEnabled } from "@/lib/debug-guard";
 import { transactionAmountsValid, clampLimit } from "@/lib/security";
+import { prepareCurrency } from "@/lib/currency";
 
 // Backstop: a stalled query must surface as our error, not a 300s platform 504.
 // Normal responses are well under a second; this only ever fires on a stall.
@@ -123,6 +124,28 @@ async function validateTransactionBody(body: CreateTransactionInput, meId: strin
     );
   }
 
+  // Share counts (split by shares) are descriptive only — shareAmount stays
+  // the source of truth — but they must be all-or-nothing and sane, and a
+  // payment never has them.
+  if (body.participants.some((p) => p.shares !== undefined && p.shares !== null)) {
+    const sharesValid =
+      body.type !== "payment" &&
+      body.participants.every(
+        (p) => Number.isInteger(p.shares) && (p.shares as number) >= 1 && (p.shares as number) <= 1000
+      );
+    if (!sharesValid) {
+      return NextResponse.json<ApiErrorResponse>(
+        apiError(
+          body.type === "payment"
+            ? "A payment can't be split by shares."
+            : "Share counts must be whole numbers from 1 to 1000.",
+          body.type === "payment" ? CODES.INVALID_PAYMENT : CODES.SPLIT_MISMATCH
+        ),
+        { status: 400 }
+      );
+    }
+  }
+
   // Validate: sum of participant shares must equal the transaction total
   const assignedTotal = body.participants.reduce((sum, p) => sum + p.shareAmount, 0);
   if (Math.abs(assignedTotal - body.totalAmount) > 0.01) {
@@ -146,6 +169,16 @@ async function validateTransactionBody(body: CreateTransactionInput, meId: strin
   return null;
 }
 
+/** `prepareCurrency` (see src/lib/currency.ts) as a route response. */
+function applyCurrency(body: CreateTransactionInput): CreateTransactionInput | NextResponse<ApiErrorResponse> {
+  const r = prepareCurrency(body);
+  if (r.ok) return r.body;
+  return NextResponse.json<ApiErrorResponse>(
+    apiError(r.error, r.payment ? CODES.INVALID_PAYMENT : CODES.INVALID_AMOUNT),
+    { status: 400 }
+  );
+}
+
 /**
  * POST /api/transactions
  * Create a new transaction with (optional, descriptive) items and its
@@ -162,8 +195,10 @@ export async function POST(request: NextRequest) {
 
     const invalid = await validateTransactionBody(body, me.id);
     if (invalid) return invalid;
+    const toSave = applyCurrency(body);
+    if (toSave instanceof NextResponse) return toSave;
 
-    const transaction = await createTransaction(body);
+    const transaction = await createTransaction(toSave);
     return NextResponse.json({ success: true, data: transaction }, { status: 201 });
   } catch (err) {
     console.error("POST /api/transactions error:", err);
@@ -328,8 +363,10 @@ export async function PUT(request: NextRequest) {
     const body: CreateTransactionInput = { ...(await request.json()), type: "expense" };
     const invalid = await validateTransactionBody(body, me.id);
     if (invalid) return invalid;
+    const toSave = applyCurrency(body);
+    if (toSave instanceof NextResponse) return toSave;
 
-    if (!(await updateTransaction(txId, body, me.id))) {
+    if (!(await updateTransaction(txId, toSave, me.id))) {
       return NextResponse.json<ApiErrorResponse>(
         apiError(ERROR_MESSAGES.TX_NOT_FOUND, CODES.NOT_FOUND),
         { status: 404 }
