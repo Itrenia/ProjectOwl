@@ -5,8 +5,9 @@ import { appFetch } from "@/lib/app-path";
  * The server session (Hub, Supabase, or mock dev cookie) is the source of
  * truth — `fetchSessionUser()` resolves it via GET /api/auth/me and caches the
  * result in sessionStorage so pages can read it synchronously with
- * `getSessionUser()`. AppShell calls fetchSessionUser() before rendering any
- * page, so the cache is always warm by the time page components mount.
+ * `getSessionUser()`. AppShell only renders pages once there is a cached user,
+ * so the cache is always warm by the time page components mount. It may still be
+ * unverified at that point: AppShell re-checks it in the background.
  *
  * The cached user is display data only. API routes never trust a client-sent
  * userId — identity is re-verified server-side on every request.
@@ -35,13 +36,16 @@ export function getSessionUser(): SessionUser | null {
 
 /**
  * Resolve the server-verified session and refresh the cache.
- * Returns null when not signed in (cache is cleared).
+ * Returns null when not signed in (cache is cleared). If the check itself fails
+ * (offline, server error), that says nothing about the session, so the cached
+ * user is kept.
  */
 export async function fetchSessionUser(): Promise<SessionUser | null> {
   try {
     const res = await appFetch("/api/auth/me");
     const json = await res.json();
-    const user: SessionUser | null = json.success ? json.data : null;
+    if (!json.success) return getSessionUser();
+    const user: SessionUser | null = json.data;
     if (typeof window !== "undefined") {
       if (user) sessionStorage.setItem(CACHE_KEY, JSON.stringify(user));
       else sessionStorage.removeItem(CACHE_KEY);
