@@ -1,11 +1,11 @@
 "use client";
 
-import { appFetch } from "@/lib/app-path";
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import type { ActivityWithDetails } from "@/lib/actions/activities";
 import { useLoadOnEnter } from "@/lib/groups-view";
+import { usePageData } from "@/lib/use-page-data";
 import { ErrorNote, PageHeader, Spinner, usd } from "@/components/ui/kit";
 import { ArrowRight, CloseIcon, DollarIcon, PencilIcon, PlusIcon } from "@/components/ui/icons";
 
@@ -56,23 +56,13 @@ function lookOf(a: ActivityWithDetails, meId: string): Look {
 /** Everything that changed across your groups, newest first. */
 export default function ActivityPage() {
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [items, setItems] = useState<ActivityWithDetails[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [user] = useState<SessionUser | null>(getSessionUser);
+  const { data: items = [], error, loading, refresh } = usePageData<ActivityWithDetails[]>(
+    user && `/api/activities?userId=${user.id}`,
+    "Couldn't load activity"
+  );
 
-  const load = useCallback(() => {
-    const me = getSessionUser();
-    setUser(me);
-    if (!me) return setLoading(false);
-    setError(null);
-    appFetch(`/api/activities?userId=${me.id}`)
-      .then((r) => r.json())
-      .then((json) => (json.success ? setItems(json.data) : setError(json.error || "Couldn't load activity")))
-      .catch(() => setError("Couldn't reach the server"))
-      .finally(() => setLoading(false));
-  }, []);
-  useLoadOnEnter("/activity", load);
+  useLoadOnEnter("/activity", refresh);
 
   if (loading) return <Spinner />;
   if (!user) return null;

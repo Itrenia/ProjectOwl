@@ -76,6 +76,7 @@ suite (`npm run test:settlement`) runs against an in-memory PGlite
 equivalent. `npm run test:group-edit` covers group rename / remove member /
 delete and expense edit against PGlite (wired in through `getDb()`'s demo hook).
 `npm run test:currency` covers multi-currency conversion and a PGlite round trip.
+`npm run test:page-cache` covers the shared page data and dropping it after a save.
 Same suites are also runnable from the browser at `/debug` ("Run tests" under
 each section), backed by `GET /api/debug/simplify-tests` and
 `GET /api/debug/allocation-tests`.
