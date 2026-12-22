@@ -28,6 +28,31 @@
   can lag by another 60 seconds. Signing out is unaffected, because it clears
   the cookie from the browser and Hub sessions were never revocable server-side.
 
+## 2026-12-22 — Screens show without waiting for the login check (#145)
+
+### Done
+- With a user already cached in `sessionStorage`, `AppShell` renders the page
+  straight away and runs `GET /api/auth/me` in the background, so page data
+  loads alongside the check instead of after it. With nothing cached, it waits
+  for the check as before.
+- If the check says signed out, the login screen replaces the page. If it
+  finds a different account, everything under the shell remounts as that user
+  (`key={user.id}`), because pages read the cached user once on mount.
+- Local demo server with 90ms added to every API call: median time from the
+  check starting to Home's data showing went from 334ms to 246ms (15 reloads
+  each), which is the one round trip saved.
+
+### Fixed
+- `fetchSessionUser` treated a server error from `/api/auth/me` as signed out
+  and cleared the cache. With the page already on screen that would throw the
+  user out over a brief outage, so a failed check now keeps the cached user,
+  the same as a network failure did. Only a successful "no user" signs out.
+
+### Known / deferred
+- `sessionStorage` lasts as long as the tab. Refreshes and full page loads in
+  the same tab get faster; a new tab, or an app the phone has fully closed,
+  has nothing cached and still waits for the check.
+
 ## 2026-12-19 — Expenses in other currencies (#141)
 
 ### Done
