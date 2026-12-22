@@ -10,6 +10,24 @@
   length. Output is unchanged. Closes the item deferred on 2026-07-23.
 - `npm run test:group-edit` checks the resolved names and the query count.
 
+## 2026-12-22 — Hub session check cached for a minute (#147)
+
+### Done
+- `verifyHubSession` keeps each verified user in memory for 60 seconds, so
+  most API requests in Telegram mode skip the HTTPS call to Hub's
+  `/api/session`. Misses behave as before.
+
+### Architecture decisions
+- Keyed by SHA-256 of the cookie and filled only after Hub approves it, so the
+  cache holds no usable tokens and a forged cookie always goes to Hub.
+- 401/403, outages and renewals are not cached. A renewal carries a new cookie,
+  and a cached copy would either drop it or keep re-sending it.
+- The map lives on `globalThis`, so it doesn't depend on route bundles sharing
+  a module instance. It is still per Vercel instance: a cold one asks Hub once.
+- Cost: once Hub notices someone left the group (up to 24h, unchanged), Owl
+  can lag by another 60 seconds. Signing out is unaffected, because it clears
+  the cookie from the browser and Hub sessions were never revocable server-side.
+
 ## 2026-12-19 — Expenses in other currencies (#141)
 
 ### Done
