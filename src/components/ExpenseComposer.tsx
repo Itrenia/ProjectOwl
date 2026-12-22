@@ -444,9 +444,9 @@ export default function ExpenseComposer({
           <FieldLabel>Currency</FieldLabel>
           {/* The native picker sits invisibly on top, so the closed field can
               show just the code and symbol while the list names each one. */}
-          <label className={`ds-field relative w-full flex items-center gap-2 pr-10 focus-within:border-[var(--ds-ink)] ${finishing ? "opacity-60" : ""}`}>
+          <label className={`ds-field relative w-full flex items-center gap-2 !pr-10 focus-within:border-[var(--ds-ink)] ${finishing ? "opacity-60" : ""}`}>
             <span className="font-bold">{currency}</span>
-            <span className="text-[13px] text-[var(--ds-muted)] truncate">{CURRENCIES.find((c) => c.code === currency)?.name}</span>
+            <span className="min-w-0 text-[13px] text-[var(--ds-muted)] truncate">{CURRENCIES.find((c) => c.code === currency)?.name}</span>
             <select
               value={currency}
               onChange={(e) => changeCurrency(e.target.value)}
