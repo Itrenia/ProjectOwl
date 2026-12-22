@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
-import { verifyHubSession } from "../src/lib/auth/hub-session";
+import { HUB_SESSION_CACHE_MS, verifyHubSession } from "../src/lib/auth/hub-session";
 import { visibleUsers } from "../src/lib/auth/user-directory";
 import { resolveTelegramUser } from "../src/lib/auth/telegram-user";
 import { appPath, appFetch, hubHomeUrl } from "../src/lib/app-path";
@@ -61,6 +61,56 @@ test("upstream failure, invalid identity and insecure configuration fail closed"
   }
   await assert.rejects(verifyHubSession("body.signature", "http://hub.test"));
   await assert.rejects(verifyHubSession("body.signature", undefined));
+});
+
+test("a verified session is reused for a minute, then checked with Hub again", async () => {
+  mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  try {
+    let status = 200;
+    const request = mock.method(globalThis, "fetch", async () =>
+      status === 200 ? Response.json({ uid: 42, name: "Alice" }) : new Response(null, { status }));
+    const verify = () => verifyHubSession("cached.signature", "https://hub.test");
+    const verified = { user: { uid: 42, name: "Alice" }, renewedToken: undefined };
+    assert.deepEqual(await verify(), verified);
+    status = 403; // removed from the group
+    mock.timers.tick(HUB_SESSION_CACHE_MS - 1);
+    assert.deepEqual(await verify(), verified);
+    assert.equal(request.mock.callCount(), 1);
+    mock.timers.tick(1);
+    assert.deepEqual(await verify(), { user: null, renewedToken: "" });
+    assert.equal(request.mock.callCount(), 2);
+  } finally { mock.timers.reset(); }
+});
+
+test("cached sessions never answer for another cookie", async () => {
+  const request = mock.method(globalThis, "fetch", async (_url: RequestInfo | URL, options?: RequestInit) => {
+    const cookie = (options?.headers as Record<string, string>).Cookie;
+    if (cookie === "session=alice.signature") return Response.json({ uid: 1, name: "Alice" });
+    if (cookie === "session=ben.signature") return Response.json({ uid: 2, name: "Ben" });
+    return new Response(null, { status: 401 });
+  });
+  const uid = async (token: string) => (await verifyHubSession(token, "https://hub.test")).user?.uid;
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await uid("alice.signature"), 1);
+    assert.equal(await uid("ben.signature"), 2);
+    assert.equal(await uid("alice.forged"), undefined);
+  }
+  // Two verified lookups, plus both forged ones: rejections are never cached.
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test("rejections, outages and renewals are not cached", async () => {
+  const verify = () => verifyHubSession("uncached.signature", "https://hub.test");
+  let response = () => new Response(null, { status: 401 });
+  const request = mock.method(globalThis, "fetch", async () => response());
+  assert.equal((await verify()).user, null);
+  response = () => new Response(null, { status: 503 });
+  await assert.rejects(verify());
+  // Every request still carrying the old cookie must receive the renewed one.
+  response = () => Response.json({ uid: 42, name: "Alice" }, { headers: { "Set-Cookie": "session=renewed.signature; HttpOnly" } });
+  assert.equal((await verify()).renewedToken, "renewed.signature");
+  assert.equal((await verify()).renewedToken, "renewed.signature");
+  assert.equal(request.mock.callCount(), 4);
 });
 
 test("Owl URLs stay under its prefix; local development remains at root", async () => {
