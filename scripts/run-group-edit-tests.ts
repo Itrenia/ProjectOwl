@@ -17,6 +17,7 @@ import * as schema from "../src/lib/db/schema";
 import { createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
 import { createTransaction, getTransaction, getTransactions, updateTransaction } from "../src/lib/actions/transactions";
 import { createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
+import { getActivitiesForUser, logActivity } from "../src/lib/actions/activities";
 
 const db = drizzle(new PGlite(), { schema });
 const client = (db as unknown as { $client: PGlite }).$client;
@@ -172,4 +173,31 @@ test("invite preview lists member names (and nothing else about them)", async ()
   assert.deepEqual([...preview.memberNames].sort(), ["Ann Lee", "Ben"]);
   assert.equal(preview.alreadyMember, false);
   assert.equal(JSON.stringify(preview).includes("@test.invalid"), false);
+});
+
+test("activity feed resolves every name in a fixed number of queries", async (t) => {
+  const flat = await createGroup("Flat", A, [B]);
+  const trip = await createGroup("Trip", B, [A, C]);
+  await createGroup("Private", B, [C]);
+  await db.delete(schema.activities);
+  for (let i = 0; i < 10; i++) {
+    const groupId = i % 2 ? flat.id : trip.id;
+    const tx = await createTransaction({ title: `Expense ${i}`, totalAmount: 10, paidByUserId: B, groupId, transactionDate: today, participants: [{ userId: A, shareAmount: 10 }] });
+    await db.update(schema.activities).set({ createdAt: `2026-12-06 10:00:0${i}` }).where(eq(schema.activities.transactionId, tx.id));
+  }
+  await logActivity({ type: "settlement", userId: A, relatedUserId: C, groupId: trip.id, amount: 5 });
+  await db.update(schema.activities).set({ createdAt: "2026-12-06 11:00:00" }).where(eq(schema.activities.type, "settlement"));
+
+  const query = t.mock.method(client, "query");
+  const feed = await getActivitiesForUser(A);
+  assert.equal(query.mock.callCount(), 5); // memberships, rows, then users + groups + transactions
+
+  assert.deepEqual(
+    feed.map((a) => [a.userName, a.relatedUserName, a.groupName, a.transactionTitle]),
+    [
+      ["Ann Lee", "Cat", "Trip", null],
+      ...[9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => ["Ben", null, i % 2 ? "Flat" : "Trip", `Expense ${i}`]),
+    ]
+  );
+  assert.deepEqual(await getActivitiesForUser("u-stranger"), []);
 });
