@@ -1,5 +1,15 @@
 # ProjectOwl — Devlog
 
+## 2026-12-22 — Perf: Activity feed name lookups batched (#146)
+
+### Done
+- `getActivitiesForUser` looked up each row's user, group and expense title
+  one query at a time, so a full 50-row feed made 50+ serial round trips. It
+  now collects the distinct ids and runs three `IN` queries in parallel
+  (users, groups, transactions): 5 queries in 3 serial steps at any feed
+  length. Output is unchanged. Closes the item deferred on 2026-07-23.
+- `npm run test:group-edit` checks the resolved names and the query count.
+
 ## 2026-12-19 — Expenses in other currencies (#141)
 
 ### Done
