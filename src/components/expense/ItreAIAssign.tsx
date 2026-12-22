@@ -6,7 +6,7 @@ import { computeAllocation, toggleAssignees, unitKey, type AllocItem, type UnitS
 import { tapLight } from "@/lib/haptics";
 import GroupSelect, { type GroupOption } from "../ui/GroupSelect";
 import { CheckIcon, ChevronDown, ChevronUp, PencilIcon } from "../ui/icons";
-import { CancelButton, usd } from "../ui/kit";
+import { CancelButton, useMoney } from "../ui/kit";
 import Calculator from "./Calculator";
 import type { Member } from "./ShareSheet";
 
@@ -77,6 +77,7 @@ export default function ItreAIAssign({
   onCancel: () => void;
   onDone: (r: ItreAIResult) => void;
 }) {
+  const money = useMoney();
   const [selected, setSelected] = useState<string[]>([]);
   const active = selected.length > 0;
   const toggleSelected = (id: string) => {
@@ -234,7 +235,7 @@ export default function ItreAIAssign({
                     {on && <CheckIcon size={12} strokeWidth={3} />}
                     <span className="truncate">{p.name}</span>
                   </span>
-                  <span className={`block text-[11px] tabular ${on ? "" : "text-[var(--ds-muted)]"}`}>{usd(alloc.totals[p.id] ?? 0)}</span>
+                  <span className={`block text-[11px] tabular ${on ? "" : "text-[var(--ds-muted)]"}`}>{money(alloc.totals[p.id] ?? 0)}</span>
                 </button>
               );
             })}
@@ -315,7 +316,7 @@ export default function ItreAIAssign({
                       {free && claimed === 0 ? "Free" : `${claimed}/${cnt} claimed`}
                     </button>
                     <div className="w-[78px] text-right shrink-0">
-                      <p className="text-[15px] font-bold tabular leading-tight">{usd(shown)}</p>
+                      <p className="text-[15px] font-bold tabular leading-tight">{money(shown)}</p>
                       {hasAdjustment && <p className="text-[9.5px] font-bold text-[var(--ds-muted)] leading-tight mb-0.5">incl. tax &amp; disc.</p>}
                       <button
                         type="button"
@@ -324,7 +325,7 @@ export default function ItreAIAssign({
                         className="inline-flex items-center gap-1 text-[10.5px] text-[var(--ds-muted)] tabular underline decoration-dotted underline-offset-2"
                       >
                         <PencilIcon size={10} />
-                        Base {usd(it.price)}
+                        Base {money(it.price)}
                       </button>
                       {cnt > 1 && (
                         <button
@@ -353,9 +354,9 @@ export default function ItreAIAssign({
                               </span>
                             </span>
                             <span className="w-[78px] text-right">
-                              <span className="block text-[13px] font-bold tabular">{usd(shown / cnt)}</span>
+                              <span className="block text-[13px] font-bold tabular">{money(shown / cnt)}</span>
                               {hasAdjustment && <span className="block text-[9px] font-bold text-[var(--ds-muted)]">incl. tax &amp; disc.</span>}
-                              <span className="block text-[10px] text-[var(--ds-muted)] tabular">Base {usd(it.price / cnt)}</span>
+                              <span className="block text-[10px] text-[var(--ds-muted)] tabular">Base {money(it.price / cnt)}</span>
                             </span>
                           </button>
                         </li>
@@ -372,7 +373,7 @@ export default function ItreAIAssign({
         <section className="ds-card p-4 mb-4">
           <div className="flex justify-between text-[13px] mb-3">
             <span className="text-[var(--ds-muted)]">Receipt sub-total</span>
-            <span className="font-bold tabular">{usd(subtotal)}</span>
+            <span className="font-bold tabular">{money(subtotal)}</span>
           </div>
           <div className="grid grid-cols-3 gap-3 pb-3 border-b border-[var(--ds-field-stroke)]">
             {ADJ.map(({ key, label, sign }) => {
@@ -384,7 +385,7 @@ export default function ItreAIAssign({
                     <PencilIcon size={13} />
                     <span className="text-[13px] font-bold tabular">
                       {sign < 0 && v > 0 ? "-" : ""}
-                      {usd(v)}
+                      {money(v)}
                     </span>
                   </span>
                 </button>
@@ -393,7 +394,7 @@ export default function ItreAIAssign({
           </div>
           <div className="flex justify-between items-center pt-3">
             <span className="text-[15px] font-bold">Grand total</span>
-            <span className="text-[22px] font-bold tabular">{usd(grand)}</span>
+            <span className="text-[22px] font-bold tabular">{money(grand)}</span>
           </div>
           {receiptTotal !== null && (
             <>
@@ -405,7 +406,7 @@ export default function ItreAIAssign({
                 <span className="text-[var(--ds-muted)]">Total on receipt</span>
                 <span className="flex items-center gap-1.5 font-bold tabular border-b border-[rgb(31_31_31/0.3)] pb-0.5">
                   <PencilIcon size={12} />
-                  {usd(receiptTotal)}
+                  {money(receiptTotal)}
                 </span>
               </button>
               {tallies ? (
@@ -416,7 +417,7 @@ export default function ItreAIAssign({
               ) : (
                 <div role="alert" className="mt-3 rounded-[12px] border-[1.5px] border-[#9E3B32] px-3 py-2.5 text-[12px]">
                   <p className="font-bold ds-neg">
-                    {usd(Math.abs(tallyGap))} {tallyGap > 0 ? "more" : "less"} than the receipt total
+                    {money(Math.abs(tallyGap))} {tallyGap > 0 ? "more" : "less"} than the receipt total
                   </p>
                   <p className="text-[var(--ds-muted)] mt-0.5">
                     Tap a price, tax or discount to fix a misread, or correct the receipt total if that&apos;s what&apos;s wrong.

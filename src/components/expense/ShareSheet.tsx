@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CheckIcon } from "../ui/icons";
-import { PersonAvatar, Sheet, usd } from "../ui/kit";
+import { PersonAvatar, Sheet, useMoney } from "../ui/kit";
 import SelectAllButton from "../ui/SelectAllButton";
 import { evenShares, sharesSplit } from "@/lib/split";
 
@@ -65,6 +65,7 @@ export default function ShareSheet({
   onClose: () => void;
   onDone: (r: ShareResult) => void;
 }) {
+  const money = useMoney();
   const [mode, setMode] = useState<"simple" | "custom">(initial.mode);
   const [selected, setSelected] = useState<string[]>(initial.selected);
   const [unit, setUnit] = useState<ShareUnit>("amount");
@@ -219,7 +220,7 @@ export default function ShareSheet({
 
       <div className="flex items-center justify-between mb-3 min-h-[36px]">
         <p className="text-[12px] text-[var(--ds-muted)]">
-          {groupName} · Total {usd(total)}
+          {groupName} · Total {money(total)}
         </p>
         {mode === "custom" && (
           <div className={`ds-segment !p-[3px] !rounded-[12px] ${units.length > 2 ? "w-[200px]" : "w-[140px]"}`}>
@@ -259,10 +260,10 @@ export default function ShareSheet({
               </button>
               {!multi && on && <Box on />}
               {mode === "simple" && kind === "split" && on && (
-                <span className="text-[15px] font-bold tabular">{usd(values[m.id] ?? 0)}</span>
+                <span className="text-[15px] font-bold tabular">{money(values[m.id] ?? 0)}</span>
               )}
               {mode === "custom" && unit === "shares" && on && (
-                <span className="text-[13px] font-bold tabular text-[var(--ds-muted)]">{usd(values[m.id] ?? 0)}</span>
+                <span className="text-[13px] font-bold tabular text-[var(--ds-muted)]">{money(values[m.id] ?? 0)}</span>
               )}
               {mode === "custom" && (
                 <label className={unit === "shares" ? "w-[64px]" : "w-[96px]"}>
@@ -271,7 +272,7 @@ export default function ShareSheet({
                     inputMode={unit === "shares" ? "numeric" : "decimal"}
                     disabled={!on}
                     value={on ? raw[m.id] ?? "" : ""}
-                    placeholder={unit === "amount" ? "$0.00" : unit === "percent" ? "0%" : "0"}
+                    placeholder={unit === "amount" ? money(0) : unit === "percent" ? "0%" : "0"}
                     onChange={(e) => {
                       setTyped(true);
                       setRaw((r) => ({ ...r, [m.id]: e.target.value.replace(unit === "shares" ? /\D/g : /[^\d.]/g, "").slice(0, unit === "shares" ? 3 : undefined) }));
@@ -293,9 +294,9 @@ export default function ShareSheet({
           />
         </div>
         <div className="flex justify-between mt-2 text-[12px] font-bold">
-          <span className="ds-pos">{usd(accounted)} accounted for</span>
+          <span className="ds-pos">{money(accounted)} accounted for</span>
           <span className={Math.abs(left) < 0.01 ? "text-[var(--ds-muted)]" : "ds-neg"}>
-            {left < -0.005 ? `${usd(left)} over` : `${usd(left)} unaccounted`}
+            {left < -0.005 ? `${money(left)} over` : `${money(left)} unaccounted`}
           </span>
         </div>
       </div>
