@@ -28,7 +28,7 @@ export default function BalancesTab({ group, meId, onSettle }: { group: GroupPag
         <button type="button" onClick={() => setOpen(isOpen ? null : m.user.id)} aria-expanded={isOpen} className="w-full flex items-center gap-3 p-1.5 text-left">
           <PersonAvatar name={m.user.name} size={40} />
           <span className="flex-1 min-w-0">
-            <span className="block text-[15px] font-bold">{name(m.user)}</span>
+            <span className="block text-[15px] font-bold">{name(m.user)}{m.user.removedAt && " (Removed)"}</span>
             <span className="block text-[11px] text-[var(--ds-muted)]">
               {Math.abs(m.net) <= 0.005 ? "all square" : owes ? "owes in total" : "gets back in total"}
             </span>
@@ -47,7 +47,7 @@ export default function BalancesTab({ group, meId, onSettle }: { group: GroupPag
                   </span>
                   <span className={`text-[13px] font-bold tabular ${owes ? "ds-neg" : "ds-pos"}`}>{usd(t.amount)}</span>
                   <span className="w-[86px] flex justify-end">
-                    {(iPay || t.to === meId) && (
+                    {t.fromUser.removedAt || t.toUser.removedAt ? <span className="text-xs">Removed</span> : (iPay || t.to === meId) && (
                       <button
                         type="button"
                         onClick={() => onSettle({ fromUser: t.fromUser, toUser: t.toUser, amount: t.amount, groupId: group.id })}

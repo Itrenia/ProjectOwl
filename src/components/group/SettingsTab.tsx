@@ -80,7 +80,7 @@ export default function SettingsTab({
     if (!removing) return;
     const ok = await call(`/api/groups/${group.id}/members?userId=${removing.id}`, { method: "DELETE" });
     setRemoving(null);
-    if (ok) onChanged();
+    if (ok) { setCopied(false); setQrUrl(null); onChanged(); }
   };
 
   const deleteGroup = async () => {
@@ -111,7 +111,7 @@ export default function SettingsTab({
     }
   };
 
-  const members = [...group.members].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0));
+  const members = [...group.members, ...group.removedMembers].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0));
 
   return (
     <div className="space-y-3">
@@ -144,7 +144,15 @@ export default function SettingsTab({
             <li key={m.id} className="ds-row flex items-center gap-3 pl-2 pr-1.5 h-[38px] !rounded-[10px]">
               <PersonAvatar name={m.name} size={26} />
               <span className="flex-1 text-[13.5px]">{m.id === meId ? "You" : m.name}</span>
-              {m.id === group.createdByUserId ? (
+              {m.removedAt ? (
+                <>
+                  <span className="text-[11px] text-[var(--ds-muted)]">Removed</span>
+                  <button type="button" disabled={busy} onClick={() => addMembers([m.id])}
+                    aria-label={`Restore ${m.name}`} className="ds-btn ds-btn-dark-sm !h-[28px] !text-[11.5px]">
+                    Restore
+                  </button>
+                </>
+              ) : m.id === group.createdByUserId ? (
                 <span className="text-[10.5px] text-[var(--ds-muted)] pr-2">Admin</span>
               ) : (
                 isAdmin && (
@@ -183,7 +191,7 @@ export default function SettingsTab({
       )}
 
       <InviteQrSheet open={!!qrUrl} onClose={() => setQrUrl(null)} url={qrUrl} groupName={group.name} />
-      <MemberPickerSheet open={adding} onClose={() => setAdding(false)} people={people} exclude={group.members.map((m) => m.id)} onDone={addMembers} busy={busy} />
+      <MemberPickerSheet open={adding} onClose={() => setAdding(false)} people={people} exclude={members.map((m) => m.id)} onDone={addMembers} busy={busy} />
 
       <Popup
         open={!!removing}
@@ -191,7 +199,7 @@ export default function SettingsTab({
         icon={<CloseIcon size={24} strokeWidth={2.2} />}
         iconTone="negative"
         title={`Remove ${removing?.name ?? ""}?`}
-        body={`${removing?.name ?? "They"} will leave ${group.name}. Only people who are square in the group can be removed.`}
+        body={`${removing?.name ?? "They"} will lose access to ${group.name}. Their history and balances will stay. Existing invite links will expire.`}
         confirmLabel="Remove"
         danger
         busy={busy}

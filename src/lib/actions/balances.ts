@@ -1,3 +1,4 @@
+import { visibleGroup } from "./memberships";
 import { getDb, schema, type Db } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, and, inArray } from "drizzle-orm";
@@ -46,6 +47,7 @@ export async function getBalance(
     .where(
       and(
         eq(schema.transactions.isDeleted, false),
+        visibleGroup(schema.transactions.groupId, userId, db),
         groupId ? eq(schema.transactions.groupId, groupId) : undefined
       )
     );
@@ -109,6 +111,7 @@ export async function getBalance(
     .where(
       and(
         eq(schema.settlements.settledAt, "PAID"),
+        visibleGroup(schema.settlements.groupId, userId, db),
         groupId ? eq(schema.settlements.groupId, groupId) : undefined
       )
     );

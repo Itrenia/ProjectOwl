@@ -13,7 +13,7 @@ export const maxDuration = 20;
  * GET /api/settlements/optimize[?groupId=xxx]
  * Minimum-transaction settlement plan (fewest payments that settle everyone).
  * With `groupId`: scoped to that group — members only.
- * Without: legacy app-wide plan across all transactions (signed-in users).
+ * Without: plan across the viewer’s groups.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, data: plan });
     }
 
-    const plan = await getGroupSettlementPlan();
+    const plan = await getGroupSettlementPlan(me.id);
     return NextResponse.json({ success: true, data: plan });
   } catch (err) {
     console.error("GET /api/settlements/optimize error:", err);

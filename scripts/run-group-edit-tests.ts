@@ -14,9 +14,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
-import { createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
+import { getBalance } from "../src/lib/actions/balances";
+import { getGroupSettlementPlan } from "../src/lib/actions/settlements";
+import { addGroupMembers, getGroupsForUser, getGroupPage, areGroupMembers, createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
 import { createTransaction, getTransaction, getTransactions, updateTransaction } from "../src/lib/actions/transactions";
-import { createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
+import { acceptGroupInvite, createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
 import { getActivitiesForUser, logActivity } from "../src/lib/actions/activities";
 
 const db = drizzle(new PGlite(), { schema });
@@ -60,22 +62,40 @@ test("renameGroup changes the name and reports a missing group", async () => {
   assert.equal(await renameGroup("group-nope", "x"), false);
 });
 
-test("removeGroupMember refuses the creator and anyone with an open balance", async () => {
-  const g = await createGroup("Flat", A, [B, C]);
-  await expense(g.id, 30, A, [[A, 10], [B, 10], [C, 10]]);
-  assert.equal(await removeGroupMember(g.id, A), "is_creator");
-  assert.equal(await removeGroupMember(g.id, B), "has_balance");
-  assert.equal(await removeGroupMember(g.id, "u-stranger"), "not_member");
-});
-
-test("removeGroupMember removes a member once they're square, leaving others' nets intact", async () => {
-  const g = await createGroup("Flat", A, [B, C]);
-  await expense(g.id, 30, A, [[A, 10], [B, 10], [C, 10]]);
-  await payment(g.id, B, A, 10);
-  assert.equal(await removeGroupMember(g.id, B), "removed");
-  assert.equal(await netOf(g.id, B), undefined);
-  assert.equal(await netOf(g.id, A), 10);
-  assert.equal(await netOf(g.id, C), -10);
+test("removal revokes access but preserves history and membership identity", async () => {
+  const { id } = await createGroup("Flat", A, [B, C]);
+  const row = () => db.select().from(schema.groupMembers).where(eq(schema.groupMembers.userId, B));
+  const before = await row();
+  const [ben] = await db.select().from(schema.users).where(eq(schema.users.id, B));
+  const old = await createGroupInvite(id, A);
+  await expense(id, 30, A, [[A, 10], [B, 10], [C, 10]]);
+  assert.equal(await removeGroupMember(id, A, A), false);
+  assert.equal(await removeGroupMember(id, B, C), false);
+  assert.equal(await removeGroupMember(id, B, A), true);
+  assert.ok((await row())[0].removedAt);
+  assert.equal(await areGroupMembers(id, [B]), false);
+  assert.equal(await getGroupPage(id, B), undefined);
+  assert.deepEqual(await getGroupsForUser(B), []);
+  assert.deepEqual(await getActivitiesForUser(B), []);
+  assert.deepEqual(await getTransactions({ userId: B }), []);
+  assert.deepEqual(await getGroupSettlementPlan(B), []);
+  assert.equal((await getBalance(B)).netBalance, 0);
+  const page = (await getGroupPage(id, C))!;
+  assert.equal(page.members.length, 2);
+  assert.equal(page.removedMembers[0].id, B);
+  assert.equal(await netOf(id, B), -10);
+  assert.equal(await netOf(id, A), 20);
+  assert.equal(await acceptGroupInvite(old.token, ben), null);
+  await addGroupMembers(id, [B], C);
+  assert.deepEqual(await row(), before);
+  await payment(id, B, A, 10);
+  assert.equal(await removeGroupMember(id, B, A), true);
+  assert.equal(await netOf(id, B), 0);
+  const fresh = await createGroupInvite(id, A);
+  assert.equal(await acceptGroupInvite(fresh.token, ben), id);
+  assert.equal(await acceptGroupInvite(fresh.token, ben), id);
+  assert.deepEqual(await row(), before);
+  assert.equal((await getTransactions({ userId: B })).length, 2);
 });
 
 test("deleteGroup refuses while anyone owes, then deletes the whole ledger once settled", async () => {

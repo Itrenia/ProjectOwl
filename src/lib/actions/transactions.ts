@@ -1,3 +1,4 @@
+import { visibleGroup } from "./memberships";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, desc, and, inArray, getTableColumns } from "drizzle-orm";
@@ -364,6 +365,7 @@ export async function getTransactions(params: {
     .where(
       and(
         txIds ? inArray(schema.transactions.id, txIds) : undefined,
+        visibleGroup(schema.transactions.groupId, userId, db),
         groupId ? eq(schema.transactions.groupId, groupId) : undefined,
         eq(schema.transactions.isDeleted, false),
         payer ? eq(schema.transactions.paidByUserId, payer) : undefined,

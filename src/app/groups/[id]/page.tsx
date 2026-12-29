@@ -49,10 +49,14 @@ export default function GroupDetailPage() {
     ])
       .then(([g, t]) => {
         if (!g.success) {
+          setGroup(null);
+          setTxs([]);
+          setPaying(null);
           if (g.code === "GROUP_NOT_FOUND") setNotFound(true);
           else setError(g.error || "Couldn't load this group");
           return;
         }
+        setNotFound(false);
         setGroup(g.data);
         if (t.success) setTxs(t.data);
       })
@@ -62,6 +66,8 @@ export default function GroupDetailPage() {
 
   useEffect(() => {
     load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
   }, [load]);
 
   const setTab = (t: TabId) => router.replace(`/groups/${groupId}${t === "expenses" ? "" : `?tab=${t}`}`, { scroll: false });

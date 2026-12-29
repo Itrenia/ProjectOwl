@@ -1,4 +1,4 @@
-import { pgTable, text, doublePrecision, integer, boolean, index, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, doublePrecision, integer, boolean, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Timestamps are stored as TEXT ("YYYY-MM-DD HH:MM:SS", UTC) to match the
@@ -44,11 +44,13 @@ export const groups = pgTable("groups", {
 
 // ── Group Members (user ↔ group edges) ──────────────────────────────
 export const groupMembers = pgTable("group_members", {
+  removedAt: text("removed_at"),
   id: text("id").primaryKey(),
   groupId: text("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
+  uniqueIndex("group_members_group_user_unique").on(t.groupId, t.userId),
   index("idx_group_members_group").on(t.groupId),
   index("idx_group_members_user").on(t.userId),
 ]);

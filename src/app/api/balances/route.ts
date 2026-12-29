@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getBalance } from "@/lib/actions/balances";
 import { getCurrentUser } from "@/lib/auth";
-import { unauthorized } from "@/lib/auth/guard";
+import { areGroupMembers } from "@/lib/actions/groups";
+import { unauthorized, forbidden } from "@/lib/auth/guard";
 import { createTimer } from "@/lib/server-timing";
 import { CODES, apiError, mapErrorMessage, type ApiErrorResponse } from "@/lib/constants";
 
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const groupId = searchParams.get("groupId") || undefined;
+    if (groupId && !(await areGroupMembers(groupId, [me.id]))) return forbidden();
     const balance = await t.time("db", () => getBalance(me.id, undefined, groupId));
     return NextResponse.json(
       { success: true, data: balance, _timing: t.toJSON() },

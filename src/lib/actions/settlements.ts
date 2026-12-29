@@ -1,3 +1,4 @@
+import { visibleGroup } from "./memberships";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { eq, and, isNull, desc } from "drizzle-orm";
@@ -34,6 +35,7 @@ export async function getPendingSettlements(userId: string): Promise<Settlement[
     .from(schema.settlements)
     .where(
       and(
+        visibleGroup(schema.settlements.groupId, userId, db),
         isNull(schema.settlements.settledAt),
         // User is either the sender or receiver
       )
@@ -97,20 +99,20 @@ export async function getOptimizedPlan(userId: string): Promise<SettlementPlan[]
 }
 
 /**
- * Group-wide minimum-transaction settlement plan across ALL users.
+ * Group-wide minimum-transaction settlement plan across the viewer’s groups.
  *
  * Reads every non-deleted transaction's participant shares, nets them into a
  * per-user balance, then runs the same greedy simplification the test suite
  * verifies. Returns the fewest payments that settle the whole group.
  */
-export async function getGroupSettlementPlan(): Promise<SettlementPlan[]> {
+export async function getGroupSettlementPlan(userId: string): Promise<SettlementPlan[]> {
   const db = getDb();
 
   // Pull every non-deleted transaction as a SimpleTransaction (payer + shares).
   const txs = await db
     .select({ id: schema.transactions.id, paidBy: schema.transactions.paidByUserId })
     .from(schema.transactions)
-    .where(eq(schema.transactions.isDeleted, false));
+    .where(and(eq(schema.transactions.isDeleted, false), visibleGroup(schema.transactions.groupId, userId, db)));
 
   const simpleTxs: SimpleTransaction[] = [];
   for (const tx of txs) {

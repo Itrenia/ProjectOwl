@@ -1,4 +1,5 @@
 import { getDb, schema } from "@/lib/db";
+import { activeGroups } from "./memberships";
 import { eq, desc, inArray } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
@@ -8,6 +9,7 @@ export type ActivityType =
   | "payment"
   | "settlement"
   | "group_created"
+  | "member_removed"
   | "member_added"
   | "member_joined" // joined on their own via an invite link
   | "transaction_edited"
@@ -55,10 +57,7 @@ export async function logActivity(input: LogActivityInput): Promise<void> {
 export async function getActivitiesForUser(userId: string, limit = 50): Promise<ActivityWithDetails[]> {
   const db = getDb();
 
-  const memberships = await db
-    .select({ groupId: schema.groupMembers.groupId })
-    .from(schema.groupMembers)
-    .where(eq(schema.groupMembers.userId, userId));
+  const memberships = await activeGroups(userId, db);
   const groupIds = memberships.map((m) => m.groupId);
   if (groupIds.length === 0) return [];
 

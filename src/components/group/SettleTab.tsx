@@ -41,7 +41,9 @@ export default function SettleTab({
           </span>
           <span className={`block text-[13.5px] font-bold tabular ${tone === "neg" ? "ds-neg" : tone === "pos" ? "ds-pos" : ""}`}>{usd(t.amount)}</span>
         </span>
-        {mine && (
+        {t.fromUser.removedAt || t.toUser.removedAt ? (
+          <span className="text-xs text-[var(--ds-muted)]">Removed · Restore to settle</span>
+        ) : mine && (
           <button
             type="button"
             onClick={() => onSettle({ fromUser: t.fromUser, toUser: t.toUser, amount: t.amount, groupId: group.id })}

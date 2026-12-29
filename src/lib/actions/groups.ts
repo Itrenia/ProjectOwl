@@ -1,19 +1,21 @@
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
-import { eq, and, inArray, desc, asc } from "drizzle-orm";
+import { activateMember, activeGroups } from "./memberships";
+import { isNull, eq, and, inArray, desc, asc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
 import { logActivity } from "./activities";
 import { computeNetBalances, minimizeTransfers, pairwiseFor, type SimpleTransaction, type Transfer } from "@/lib/simplify";
 import type { ServerTimer } from "@/lib/server-timing";
 
+export type GroupMember = PublicUser & { removedAt?: string };
 export type Group = typeof schema.groups.$inferSelect;
 
 /** Palette for group avatar circles (mock uses red/blue/yellow). */
 export const GROUP_COLORS = ["#f87171", "#60a5fa", "#fbbf24", "#34d399", "#a78bfa", "#f472b6"];
 
 export interface GroupSummary extends Group {
-  members: PublicUser[];
+  members: GroupMember[];
   /** Current user's net position inside this group (positive = owed money). */
   yourNet: number;
   transactionCount: number;
@@ -26,16 +28,17 @@ export interface GroupSummary extends Group {
 }
 
 export interface MemberBalance {
-  user: PublicUser;
+  user: GroupMember;
   /** Positive = gets back money, negative = owes money. */
   net: number;
 }
 
 export interface GroupDetail extends Group {
-  members: PublicUser[];
+  removedMembers: GroupMember[];
+  members: GroupMember[];
   memberBalances: MemberBalance[];
   /** Pairwise nets vs. the current user (positive = they owe you). */
-  yourPairwise: { user: PublicUser; amount: number }[];
+  yourPairwise: { user: GroupMember; amount: number }[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -44,12 +47,12 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const timed = <T>(t: ServerTimer | undefined, name: string, fn: () => Promise<T>) =>
   t ? t.time(name, fn) : fn();
 
-/** All member user-ids of a group. */
+/** Active member user-ids of a group. */
 export async function getGroupMemberIds(groupId: string): Promise<string[]> {
   const rows = await getDb()
     .select({ userId: schema.groupMembers.userId })
     .from(schema.groupMembers)
-    .where(eq(schema.groupMembers.groupId, groupId));
+    .where(and(eq(schema.groupMembers.groupId, groupId), isNull(schema.groupMembers.removedAt)));
   return rows.map((r) => r.userId);
 }
 
@@ -59,12 +62,13 @@ export async function areGroupMembers(groupId: string, userIds: string[]): Promi
   return userIds.every((id) => members.has(id));
 }
 
-async function getMembers(groupId: string): Promise<PublicUser[]> {
-  return getDb()
-    .select(publicUserColumns)
+async function getMembers(groupId: string): Promise<GroupMember[]> {
+  const rows = await getDb()
+    .select({ ...publicUserColumns, removedAt: schema.groupMembers.removedAt })
     .from(schema.users)
     .innerJoin(schema.groupMembers, eq(schema.groupMembers.userId, schema.users.id))
     .where(eq(schema.groupMembers.groupId, groupId));
+  return rows.map(({ removedAt, ...user }) => removedAt ? { ...user, removedAt } : user);
 }
 
 /**
@@ -140,7 +144,7 @@ async function getPaidSettlements(groupId: string): Promise<PaidSettlement[]> {
  * (members, transactions, settlements) trio once, in parallel, and reuse it.
  */
 function computeMemberNets(
-  members: PublicUser[],
+  members: GroupMember[],
   txs: SimpleTransaction[],
   settlements: PaidSettlement[]
 ): MemberBalance[] {
@@ -192,7 +196,7 @@ const downBadFromNets = (nets: MemberBalance[]) =>
   nets.filter((b) => b.net < -0.005).sort((a, b) => a.net - b.net);
 
 /** Transfer plan from already-computed nets (pure). */
-function planFromNets(members: PublicUser[], nets: MemberBalance[]): (Transfer & { fromUser: PublicUser; toUser: PublicUser })[] {
+function planFromNets(members: GroupMember[], nets: MemberBalance[]): (Transfer & { fromUser: GroupMember; toUser: GroupMember })[] {
   const transfers = minimizeTransfers(nets.map((b) => ({ userId: b.user.id, amount: b.net })));
   const byId = new Map(members.map((m) => [m.id, m]));
   return transfers
@@ -201,7 +205,7 @@ function planFromNets(members: PublicUser[], nets: MemberBalance[]): (Transfer &
 }
 
 /** Minimum-transfer settlement plan within one group (settlements included). */
-export async function getGroupTransferPlan(groupId: string): Promise<(Transfer & { fromUser: PublicUser; toUser: PublicUser })[]> {
+export async function getGroupTransferPlan(groupId: string): Promise<(Transfer & { fromUser: GroupMember; toUser: GroupMember })[]> {
   const { members, txs, settlements } = await getGroupLedger(groupId);
   return planFromNets(members, computeMemberNets(members, txs, settlements));
 }
@@ -209,10 +213,7 @@ export async function getGroupTransferPlan(groupId: string): Promise<(Transfer &
 /** All groups a user belongs to, with members and the user's net position. */
 export async function getGroupsForUser(userId: string): Promise<GroupSummary[]> {
   const db = getDb();
-  const memberships = await db
-    .select({ groupId: schema.groupMembers.groupId })
-    .from(schema.groupMembers)
-    .where(eq(schema.groupMembers.userId, userId));
+  const memberships = await activeGroups(userId, db);
   if (memberships.length === 0) return [];
 
   const groups = await db
@@ -230,7 +231,7 @@ export async function getGroupsForUser(userId: string): Promise<GroupSummary[]> 
       const yourNet = nets.find((b) => b.user.id === userId)?.net ?? 0;
       return {
         ...g,
-        members,
+        members: members.filter((m) => !m.removedAt),
         yourNet,
         transactionCount: txs.length,
         isSettled: txs.length > 0 && Math.abs(yourNet) < 0.005,
@@ -241,7 +242,7 @@ export async function getGroupsForUser(userId: string): Promise<GroupSummary[]> 
 }
 
 export interface GroupPage extends GroupDetail {
-  transferPlan: (Transfer & { fromUser: PublicUser; toUser: PublicUser })[];
+  transferPlan: (Transfer & { fromUser: GroupMember; toUser: GroupMember })[];
   /** Members who owe the most in this group, biggest debtor first. */
   downBadRanking: MemberBalance[];
 }
@@ -251,8 +252,7 @@ export interface GroupPage extends GroupDetail {
  * parallel ledger fetch: detail, member balances, pairwise nets vs. the
  * viewer, transfer plan, and down-bad ranking. Previously the route
  * assembled this from three actions that each re-fetched the same ledger.
- * Undefined = no such group. Membership is NOT checked here — callers
- * decide (the route 404s non-members via `members`).
+ * Undefined for missing groups and inactive viewers.
  */
 export async function getGroupPage(groupId: string, currentUserId: string, t?: ServerTimer): Promise<GroupPage | undefined> {
   const db = getDb();
@@ -261,7 +261,7 @@ export async function getGroupPage(groupId: string, currentUserId: string, t?: S
     getGroupLedger(groupId, t),
   ]);
   const group = groupRows[0];
-  if (!group) return undefined;
+  if (!group || !members.some((m) => m.id === currentUserId && !m.removedAt)) return undefined;
 
   const memberBalances = computeMemberNets(members, txs, settlements);
 
@@ -285,7 +285,8 @@ export async function getGroupPage(groupId: string, currentUserId: string, t?: S
 
   return {
     ...group,
-    members,
+    members: members.filter((m) => !m.removedAt),
+    removedMembers: members.filter((m) => m.removedAt),
     memberBalances,
     yourPairwise,
     transferPlan: planFromNets(members, memberBalances),
@@ -340,30 +341,18 @@ export async function createGroup(name: string, createdByUserId: string, memberI
 /** Add users to a group (already-present members are skipped). */
 export async function addGroupMembers(groupId: string, userIds: string[], actorId: string): Promise<PublicUser[]> {
   const db = getDb();
-  const existing = new Set(await getGroupMemberIds(groupId));
-  const toAdd = [...new Set(userIds)].filter((id) => !existing.has(id));
-
-  for (const userId of toAdd) {
-    await db.insert(schema.groupMembers).values({
-      id: `gm-${uuid().slice(0, 8)}`,
-      groupId,
-      userId,
-      createdAt: localTimestamp(),
-    });
-    await logActivity({ type: "member_added", userId: actorId, relatedUserId: userId, groupId });
-  }
-
-  return getMembers(groupId);
+  await db.transaction(async (tx) => {
+    for (const userId of [...new Set(userIds)].sort()) {
+      await activateMember(tx, groupId, userId, actorId, "member_added");
+    }
+  });
+  return (await getMembers(groupId)).filter(m => !m.removedAt);
 }
 
-/** Reorder groups for a user. Takes an array of group IDs in the desired order. */
+/** Reorder groups for a user. */
 export async function reorderGroupsForUser(userId: string, groupIds: string[]): Promise<void> {
   const db = getDb();
-  // Verify all groups belong to the user
-  const memberships = await db
-    .select({ groupId: schema.groupMembers.groupId })
-    .from(schema.groupMembers)
-    .where(eq(schema.groupMembers.userId, userId));
+  const memberships = await activeGroups(userId, db);
   const userGroupIds = new Set(memberships.map((m) => m.groupId));
 
   // Validate that all provided group IDs belong to the user
@@ -394,31 +383,7 @@ export async function renameGroup(groupId: string, name: string): Promise<boolea
   return updated.length > 0;
 }
 
-export type RemoveMemberResult = "removed" | "not_member" | "has_balance" | "is_creator";
-
-/**
- * Remove someone from a group — only once they're square in it.
- *
- * Group nets are computed over current members only (computeMemberNets), so
- * dropping someone who still owes or is owed would make the remaining nets
- * stop summing to zero: that debt would vanish from everyone's view. At zero
- * their past expenses still net out for everyone else, so history can stay.
- * The creator can't be removed: they're the group's admin.
- */
-export async function removeGroupMember(groupId: string, userId: string): Promise<RemoveMemberResult> {
-  const db = getDb();
-  const group = (await db.select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
-  if (!group) return "not_member";
-  if (group.createdByUserId === userId) return "is_creator";
-  const nets = await getGroupNetBalances(groupId);
-  const mine = nets.find((n) => n.user.id === userId);
-  if (!mine) return "not_member";
-  if (Math.abs(mine.net) >= 0.005) return "has_balance";
-  await db
-    .delete(schema.groupMembers)
-    .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, userId)));
-  return "removed";
-}
+export { removeGroupMember } from "./memberships";
 
 export type DeleteGroupResult = "deleted" | "not_found" | "has_balances";
 

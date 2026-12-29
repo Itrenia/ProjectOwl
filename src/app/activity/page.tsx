@@ -45,6 +45,8 @@ function lookOf(a: ActivityWithDetails, meId: string): Look {
       return { icon: <CloseIcon size={16} />, bg: "rgb(158 59 50 / 0.14)", tone: "ds-neg", text: `${actor} deleted ${title}`, muted: true, href: toGroup };
     case "group_created":
       return { icon: <PlusIcon size={18} />, bg: "#E6DCDA", text: `${actor} created ${a.groupName}`, href: toGroup };
+    case "member_removed":
+      return { icon: <CloseIcon size={16} />, bg: "#E6DCDA", text: `${actor} removed ${other}`, href: toGroup };
     case "member_added":
       return { icon: <ArrowRight size={16} />, bg: "#E6DCDA", text: `${actor} added ${other}`, href: toGroup };
     case "member_joined":
