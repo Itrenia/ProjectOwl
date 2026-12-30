@@ -137,13 +137,24 @@ test("Hub link points at the domain root only when Owl is mounted under Hub", ()
   assert.equal(hubHomeUrl(), null);
 });
 
+// Run the same migrations as Owl so directory queries see current membership fields.
+async function migrateTestDb(client: PGlite) {
+  await client.exec(`
+    CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+  `);
+  const journal = JSON.parse(await readFile("drizzle/meta/_journal.json", "utf8")) as {
+    entries: { idx: number; tag: string }[];
+  };
+  for (const { tag } of journal.entries.sort((a, b) => a.idx - b.idx)) {
+    await client.exec(await readFile(`drizzle/${tag}.sql`, "utf8"));
+  }
+}
+
 test("first Telegram sign-in creates one account even with concurrent requests", async () => {
   const client = new PGlite();
   try {
-    await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
+    await migrateTestDb(client);
     const db = drizzle(client, { schema });
     const identity = { uid: 42, name: "New member", photo: "https://example.com/avatar.jpg" };
     const accounts = await Promise.all(Array.from({ length: 5 }, () => resolveTelegramUser(db, identity)));
@@ -163,10 +174,7 @@ test("first Telegram sign-in creates one account even with concurrent requests",
 test("existing links preserve history and names never claim another account", async () => {
   const client = new PGlite();
   try {
-    await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
+    await migrateTestDb(client);
     await client.exec("INSERT INTO users (id,name,email,auth_id,telegram_id) VALUES ('legacy','Alice','alice@example.com','11111111-1111-4111-8111-111111111111','44')");
     await client.exec("INSERT INTO groups (id,name,created_by_user_id) VALUES ('private','Private','legacy'); INSERT INTO group_members (id,group_id,user_id) VALUES ('membership','private','legacy')");
     const db = drizzle(client, { schema });
@@ -189,10 +197,7 @@ test("existing links preserve history and names never claim another account", as
 test("user directory allows self, friends and groupmates but not unrelated profiles", async () => {
   const client = new PGlite();
   try {
-    await client.exec(await readFile("drizzle/0000_init.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0001_thick_sasquatch.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0003_wise_elektra.sql", "utf8"));
-    await client.exec(await readFile("drizzle/0006_telegram_identity.sql", "utf8"));
+    await migrateTestDb(client);
     const db = drizzle(client, { schema });
     for (const id of ["self", "friend", "groupmate", "stranger"]) {
       await db.insert(schema.users).values({ id, name: id, email: `${id}@example.com` });
