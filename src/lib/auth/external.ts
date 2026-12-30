@@ -1,19 +1,14 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { BatchError, type Integration } from "@/lib/actions/external";
+import { authenticate } from "./payment-apps";
 
-// A single application credential, independent of Telegram sessions and group IDs.
 export async function withIntegration(request: Request, operation: (app: Integration) => Promise<unknown>) {
-  const hash = process.env.OWL_ITREPREDICT_KEY_SHA256;
-  const botUserId = process.env.OWL_ITREPREDICT_BOT_USER_ID;
   const token = /^Bearer ([A-Za-z0-9_-]{32,256})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   const fail = (status: number, code: string) => NextResponse.json({ success: false, errors: [{ code }] }, { status });
-  if (!hash || !/^[a-f0-9]{64}$/i.test(hash) || !botUserId || !token ||
-    !timingSafeEqual(Buffer.from(hash, "hex"), createHash("sha256").update(token).digest())) {
-    return fail(401, "UNAUTHORIZED");
-  }
+  const app = token && authenticate(token);
+  if (!app) return fail(401, "UNAUTHORIZED");
   try {
-    const data = await operation({ appId: "itrePredict", botUserId });
+    const data = await operation(app);
     return NextResponse.json({ success: true, data });
   } catch (error) {
     if (error instanceof BatchError) {

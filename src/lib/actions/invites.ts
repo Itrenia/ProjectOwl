@@ -1,3 +1,4 @@
+import { configuredBots } from "@/lib/auth/payment-apps";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns } from "@/lib/db/public-user";
 import { eq, inArray } from "drizzle-orm";
@@ -92,6 +93,7 @@ export async function getInvitePreview(token: string, viewerId: string): Promise
  * the groupId without inserting. Null = unknown or expired token.
  */
 export async function acceptGroupInvite(token: string, user: User): Promise<string | null> {
+  if (user.email.endsWith("@bots.invalid") || configuredBots().some(bot => bot.botUserId === user.id)) return null;
   return getDb().transaction(async (tx) => {
     const [invite] = await tx.select().from(schema.groupInvites)
       .where(eq(schema.groupInvites.token, token)).for("share");

@@ -11,8 +11,7 @@ import { CheckIcon, CloseIcon, PencilIcon, TrashIcon } from "../ui/icons";
 /**
  * Group settings: rename, members (+ Add, remove), invite link (copy or QR
  * code), delete.
- * Removing people and deleting the group are the creator's ("Admin"), and the
- * server refuses either while money is still open.
+ * Only the creator can manage payment bots, remove members or delete the group.
  */
 export default function SettingsTab({
   group,
@@ -29,6 +28,7 @@ export default function SettingsTab({
   const [name, setName] = useState(group.name);
   const [editing, setEditing] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
+  const [pendingBot, setPendingBot] = useState<{ appId: string; restore: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<Person | null>(null);
@@ -74,6 +74,15 @@ export default function SettingsTab({
       setAdding(false);
       onChanged();
     }
+  };
+
+  const addBot = async () => {
+    if (!pendingBot) return;
+    const ok = await call(`/api/groups/${group.id}/bots`, {
+      method: "POST", body: JSON.stringify({ appId: pendingBot.appId }),
+    });
+    setPendingBot(null);
+    if (ok) onChanged();
   };
 
   const removeMember = async () => {
@@ -144,13 +153,14 @@ export default function SettingsTab({
             <li key={m.id} className="ds-row flex items-center gap-3 pl-2 pr-1.5 h-[38px] !rounded-[10px]">
               <PersonAvatar name={m.name} size={26} />
               <span className="flex-1 text-[13.5px]">{m.id === meId ? "You" : m.name}</span>
+              {m.isBot && <span className="text-[11px] font-bold text-[var(--ds-muted)]">Bot</span>}
               {m.removedAt ? (
                 <>
                   <span className="text-[11px] text-[var(--ds-muted)]">Removed</span>
-                  <button type="button" disabled={busy} onClick={() => addMembers([m.id])}
+                  {!m.isBot && <button type="button" disabled={busy} onClick={() => addMembers([m.id])}
                     aria-label={`Restore ${m.name}`} className="ds-btn ds-btn-dark-sm !h-[28px] !text-[11.5px]">
                     Restore
-                  </button>
+                  </button>}
                 </>
               ) : m.id === group.createdByUserId ? (
                 <span className="text-[10.5px] text-[var(--ds-muted)] pr-2">Admin</span>
@@ -165,6 +175,34 @@ export default function SettingsTab({
           ))}
         </ul>
       </section>
+
+      {isAdmin && (
+        <section className="ds-card p-3" aria-label="Payment bots">
+          <h2 className="text-[13px] font-bold px-1">Payment bots</h2>
+          <p className="text-[12px] text-[var(--ds-muted)] mt-1 px-1">
+            {group.paymentBots?.length
+              ? "Bots can record and reverse payments for this group."
+              : "No payment apps are configured. Set OWL_PAYMENT_APPS on the Owl server to enable bots."}
+          </p>
+          <ul className="space-y-1.5">
+            {group.paymentBots?.map(({ appId, status }) => (
+              <li key={appId} className="ds-row flex items-center gap-3 pl-2 pr-1.5 min-h-[44px] !rounded-[10px] first:mt-3">
+                <PersonAvatar name={appId} size={26} />
+                <span className="flex-1 min-w-0 truncate text-[13.5px]">{appId}</span>
+                {status === "active" ? (
+                  <span className="ds-pos text-[12px] font-semibold pr-2">Active</span>
+                ) : (
+                  <button type="button" className="ds-btn ds-btn-dark-sm !h-[32px] !text-[12px] !px-4"
+                    disabled={busy} onClick={() => setPendingBot({ appId, restore: status === "removed" })}
+                    aria-label={`${status === "removed" ? "Restore" : "Add"} ${appId} bot`}>
+                    {status === "removed" ? "Restore bot" : "Add bot"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="ds-card p-3 flex items-center gap-3">
         <div className="flex-1">
@@ -192,6 +230,19 @@ export default function SettingsTab({
 
       <InviteQrSheet open={!!qrUrl} onClose={() => setQrUrl(null)} url={qrUrl} groupName={group.name} />
       <MemberPickerSheet open={adding} onClose={() => setAdding(false)} people={people} exclude={members.map((m) => m.id)} onDone={addMembers} busy={busy} />
+
+      {isAdmin && pendingBot && (
+        <Popup
+          open
+          onClose={() => setPendingBot(null)}
+          icon={<CheckIcon size={22} />}
+          title={`${pendingBot.restore ? "Restore" : "Add"} ${pendingBot.appId}?`}
+          body={`Allow ${pendingBot.appId} to record and reverse payments in ${group.name}, including payments for removed members. Groups with payment bot history cannot be deleted.`}
+          confirmLabel={pendingBot.restore ? "Restore bot" : "Add bot"}
+          onConfirm={addBot}
+          busy={busy}
+        />
+      )}
 
       <Popup
         open={!!removing}

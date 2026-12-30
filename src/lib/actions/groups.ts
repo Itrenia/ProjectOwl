@@ -1,3 +1,4 @@
+import { configuredBots } from "@/lib/auth/payment-apps";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 import { activateMember, activeGroups } from "./memberships";
@@ -8,7 +9,7 @@ import { logActivity } from "./activities";
 import { computeNetBalances, minimizeTransfers, pairwiseFor, type SimpleTransaction, type Transfer } from "@/lib/simplify";
 import type { ServerTimer } from "@/lib/server-timing";
 
-export type GroupMember = PublicUser & { removedAt?: string };
+export type GroupMember = PublicUser & { removedAt?: string; isBot?: boolean };
 export type Group = typeof schema.groups.$inferSelect;
 
 /** Palette for group avatar circles (mock uses red/blue/yellow). */
@@ -64,11 +65,16 @@ export async function areGroupMembers(groupId: string, userIds: string[]): Promi
 
 async function getMembers(groupId: string): Promise<GroupMember[]> {
   const rows = await getDb()
-    .select({ ...publicUserColumns, removedAt: schema.groupMembers.removedAt })
+    .select({ ...publicUserColumns, email: schema.users.email, removedAt: schema.groupMembers.removedAt })
     .from(schema.users)
     .innerJoin(schema.groupMembers, eq(schema.groupMembers.userId, schema.users.id))
     .where(eq(schema.groupMembers.groupId, groupId));
-  return rows.map(({ removedAt, ...user }) => removedAt ? { ...user, removedAt } : user);
+  const bots = new Set(configuredBots().map(b => b.botUserId));
+  return rows.map(({ removedAt, email, ...user }) => ({
+    ...user,
+    ...(removedAt && { removedAt }),
+    ...((bots.has(user.id) || email.endsWith("@bots.invalid")) && { isBot: true }),
+  }));
 }
 
 /**
@@ -242,6 +248,7 @@ export async function getGroupsForUser(userId: string): Promise<GroupSummary[]> 
 }
 
 export interface GroupPage extends GroupDetail {
+  paymentBots?: { appId: string; status: "active" | "removed" | "available" }[];
   transferPlan: (Transfer & { fromUser: GroupMember; toUser: GroupMember })[];
   /** Members who owe the most in this group, biggest debtor first. */
   downBadRanking: MemberBalance[];
@@ -285,6 +292,10 @@ export async function getGroupPage(groupId: string, currentUserId: string, t?: S
 
   return {
     ...group,
+    paymentBots: group.createdByUserId === currentUserId ? configuredBots().map(({ appId, botUserId }) => {
+      const member = byId.get(botUserId);
+      return { appId, status: !member ? "available" : member.removedAt ? "removed" : "active" };
+    }) : undefined,
     members: members.filter((m) => !m.removedAt),
     removedMembers: members.filter((m) => m.removedAt),
     memberBalances,

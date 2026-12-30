@@ -1,3 +1,4 @@
+import { notLike } from "drizzle-orm";
 import { isNull, and, eq, inArray, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "@/lib/db/schema";
@@ -20,6 +21,7 @@ export async function visibleUsers<T extends PgQueryResultHKT>(
 ): Promise<PublicUser[]> {
   return db.select(publicUserColumns).from(schema.users).where(and(
     connectedTo(db, userId),
+    notLike(schema.users.email, "%@bots.invalid"),
     requestedId ? eq(schema.users.id, requestedId) : undefined,
   ));
 }

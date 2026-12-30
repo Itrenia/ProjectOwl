@@ -1,18 +1,33 @@
-# itrePredict payments in Project Owl
+# External payments in Project Owl
 
-The API records SGD ledger entries. It does not move funds. Both operations require an active Owl membership for the configured bot in the target group. A single integration key works across all groups with that bot. Only add the bot to groups that authorize this app to adjust member balances, including balances of removed members.
+Each app uses one backend credential across all groups with its dedicated bot. The API records SGD ledger entries and does not move funds. Adding a bot to a group authorizes the app to adjust balances for active and removed members. Both submission and reversal require an active bot membership.
 
 ## Configuration
 
-Apply migration 0010 after 0009. Use an existing dedicated Owl account for the bot. Set these secrets on the backends before enabling the caller.
+Apply migration 0010 once. Set one server-side variable on Owl, `OWL_PAYMENT_APPS`, containing a JSON array. Choose a stable, unique bot ID for each app and use the SHA-256 digest generated below.
 
-| Backend | Variable | Value |
-| --- | --- | --- |
-| itrePredict | OWL_API_KEY | 32 cryptographically random bytes encoded as 64 hex characters |
-| Owl | OWL_ITREPREDICT_KEY_SHA256 | Hex SHA-256 digest of the exact API key string, without a newline |
-| Owl | OWL_ITREPREDICT_BOT_USER_ID | Bot's internal Owl user ID |
+```json
+[
+  {"appId":"itrePredict","botUserId":"bot-itrepredict","apiKeyHash":"<64 hex characters>"},
+  {"appId":"itreDota","botUserId":"bot-itredota","apiKeyHash":"<another 64 hex characters>"}
+]
+```
 
-Send the raw key only in the HTTPS Authorization header as `Bearer <key>`. Missing configuration disables the integration. To revoke access across all groups, remove the digest and redeploy Owl. Removing the bot from one group disables both operations there until restoration. Keep the same bot ID for old reversals.
+### Add a new app
+
+1. Choose a unique bot ID such as `bot-itrepredict`. Owl creates its account automatically the first time an admin adds it.
+2. Run `node scripts/new-payment-app.mjs itrePredict bot-itrepredict` in a private terminal with your app ID and chosen bot ID. The script prints a new secret and a JSON object. It does not change either deployment.
+3. Store the generated `OWL_API_KEY` in the calling app's backend secrets. Send it via HTTPS as `Authorization: Bearer <key>`. Owl identifies the app and bot from the key.
+4. Append the generated object to the existing `OWL_PAYMENT_APPS` array, keeping the other entries, and redeploy Owl.
+5. As the group creator, open **Group → Settings → Payment bots** and select **Add bot** next to the app. Confirm the group and permissions. Repeat for each intended group. No manual database insert is needed.
+
+To disable the bot in one group, remove it under **Group members**. To re-enable it, choose **Restore bot** in **Payment bots**. Owl reuses its account and membership. A pre-existing account must be a dedicated bot with an `@bots.invalid` address and no login identity.
+
+App IDs are case-sensitive and must stay stable for retries and reversals. Keep the same bot ID when rotating a key. Replace only the hash on Owl and the corresponding raw secret on the caller. Duplicate IDs, bot IDs, hashes or invalid configuration disable authentication for all payment apps. Remove an entry to revoke one app. Use `[]` to disable all apps.
+
+### Migrate itrePredict without changing its key
+
+Use `itrePredict` as the app ID. Copy the existing `OWL_ITREPREDICT_BOT_USER_ID` value into `botUserId` and `OWL_ITREPREDICT_KEY_SHA256` into `apiKeyHash`. The legacy variables are used only when `OWL_PAYMENT_APPS` is absent. Remove them after migration to prevent accidentally re-enabling the old credential.
 
 ## Submit
 

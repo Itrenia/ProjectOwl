@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { identifier } from "@/lib/auth/payment-apps";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/lib/db";
 import { localTimestamp } from "@/lib/time";
@@ -9,7 +10,7 @@ const { externalBatches: batches, transactions, groupMembers, users } = schema;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Batch = typeof batches.$inferSelect;
 export type Integration = { appId: string; botUserId: string };
-export const identifier = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,127}$/);
+export { identifier } from "@/lib/auth/payment-apps";
 export const batchInput = z.object({
   batchId: identifier,
   groupId: identifier,

@@ -14,6 +14,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
+import { addPaymentBot } from "../src/lib/actions/bots";
+import { mayAddMembers } from "../src/lib/auth/member-guard";
 import { getBalance } from "../src/lib/actions/balances";
 import { getGroupSettlementPlan } from "../src/lib/actions/settlements";
 import { addGroupMembers, getGroupsForUser, getGroupPage, areGroupMembers, createGroup, deleteGroup, getGroupNetBalances, removeGroupMember, renameGroup } from "../src/lib/actions/groups";
@@ -235,8 +237,9 @@ function request(body: unknown, secret = token) {
 }
 const undo = (batchId = "round-1") => reverse(request({}), { params: Promise.resolve({ batchId }) });
 async function setupExternal() {
-  process.env.OWL_ITREPREDICT_KEY_SHA256 = createHash("sha256").update(token).digest("hex");
-  process.env.OWL_ITREPREDICT_BOT_USER_ID = C;
+  process.env.OWL_PAYMENT_APPS = JSON.stringify([{
+    appId: "itrePredict", botUserId: C, apiKeyHash: createHash("sha256").update(token).digest("hex"),
+  }]);
   for (const [i, id] of [A, B, C].entries()) {
     await db.update(schema.users).set({ telegramId: String(i + 1) }).where(eq(schema.users.id, id));
   }
@@ -331,4 +334,90 @@ test("a failed reversal rolls back every write", async () => {
   assert.equal((await db.select().from(schema.externalBatches))[0].reversedAt, null);
   assert.equal((await db.select().from(schema.transactions)).filter(r => r.isDeleted).length, 0);
   assert.equal(await netOf(body.groupId, A), 12.01);
+});
+
+test("app credentials isolate batches, references, bot access and reversals", async () => {
+  const body = await setupExternal();
+  const secret = randomBytes(32).toString("hex");
+  const [predict] = JSON.parse(process.env.OWL_PAYMENT_APPS!);
+  const other = { appId: "other", botUserId: "other-bot", apiKeyHash: createHash("sha256").update(secret).digest("hex") };
+  process.env.OWL_PAYMENT_APPS = JSON.stringify([predict, other]);
+  assert.equal((await submit(request(body))).status, 200);
+  assert.equal((await submit(request(body, secret))).status, 403);
+  await db.insert(schema.users).values({ id: other.botUserId, name: "Other", email: "other@test.invalid" });
+  await addGroupMembers(body.groupId, [other.botUserId], A);
+  const undoOther = () => reverse(request({}, secret), { params: Promise.resolve({ batchId: body.batchId }) });
+  assert.equal((await undoOther()).status, 404);
+  assert.equal((await submit(request(body, secret))).status, 200);
+  assert.equal(await netOf(body.groupId, A), 24.02);
+  assert.equal((await undoOther()).status, 200);
+  assert.equal(await netOf(body.groupId, A), 12.01);
+  assert.equal((await undo()).status, 200);
+  assert.equal(await netOf(body.groupId, A), 0);
+});
+
+test("legacy settings work only when no registry is set, and ambiguous credentials fail closed", async () => {
+  const body = await setupExternal();
+  const [predict] = JSON.parse(process.env.OWL_PAYMENT_APPS!);
+  process.env.OWL_ITREPREDICT_KEY_SHA256 = predict.apiKeyHash;
+  process.env.OWL_ITREPREDICT_BOT_USER_ID = C;
+  delete process.env.OWL_PAYMENT_APPS;
+  assert.equal((await submit(request(body))).status, 200);
+  const other = { appId: "other", botUserId: "other-bot", apiKeyHash: "a".repeat(64) };
+  for (const config of ["[]", "", "broken", "[{}]", ...Object.keys(other).map(key =>
+    JSON.stringify([predict, { ...other, [key]: predict[key] }]))]) {
+    process.env.OWL_PAYMENT_APPS = config;
+    assert.equal((await submit(request(body))).status, 401);
+  }
+  delete process.env.OWL_ITREPREDICT_KEY_SHA256;
+  delete process.env.OWL_ITREPREDICT_BOT_USER_ID;
+});
+
+test("only an active admin can provision or restore a configured payment bot", async () => {
+  const { groupId, ...rest } = await setupExternal();
+  const appId = "itrePredict";
+  const botUserId = "bot-itrepredict";
+  const apiKeyHash = createHash("sha256").update(token).digest("hex");
+  process.env.OWL_PAYMENT_APPS = JSON.stringify([{ appId, botUserId, apiKeyHash }]);
+  const bots = async () => (await getGroupPage(groupId, A))?.paymentBots;
+  const memberships = () => db.select().from(schema.groupMembers).where(eq(schema.groupMembers.userId, botUserId));
+  assert.deepEqual(await bots(), [{ appId, status: "available" }]);
+  assert.equal((await getGroupPage(groupId, B))?.paymentBots, undefined);
+  assert.equal(await addPaymentBot(groupId, B, appId), "forbidden");
+  assert.equal(await addPaymentBot(groupId, A, "unknown"), "unknown");
+  assert.equal(await mayAddMembers(B, [A, botUserId]), false);
+  assert.deepEqual(await db.select().from(schema.users).where(eq(schema.users.id, botUserId)), []);
+  assert.equal(await addPaymentBot(groupId, A, appId), "added");
+  const original = await memberships();
+  assert.equal(original.length, 1);
+  assert.equal(await addPaymentBot(groupId, A, appId), "added");
+  assert.deepEqual(await memberships(), original);
+  assert.deepEqual(await bots(), [{ appId, status: "active" }]);
+  const page = await getGroupPage(groupId, A);
+  assert.ok(page?.members.find(m => m.id === botUserId)?.isBot);
+  assert.ok(!JSON.stringify(page).includes(apiKeyHash));
+  assert.equal((await submit(request({ groupId, ...rest }))).status, 200);
+  assert.equal(await removeGroupMember(groupId, botUserId, A), true);
+  assert.equal((await undo()).status, 403);
+  assert.deepEqual(await bots(), [{ appId, status: "removed" }]);
+  assert.equal(await mayAddMembers(B, [botUserId]), false);
+  assert.equal(await addPaymentBot(groupId, B, appId), "forbidden");
+  assert.equal(await addPaymentBot(groupId, A, appId), "added");
+  assert.deepEqual(await memberships(), original);
+  assert.equal((await undo()).status, 200);
+  const second = await createGroup("Another", B, [A]);
+  assert.equal(await addPaymentBot(second.id, A, appId), "forbidden");
+  assert.equal(await addPaymentBot(second.id, B, appId), "added");
+  assert.equal((await memberships()).length, 2);
+  process.env.OWL_PAYMENT_APPS = "[]";
+  assert.equal(await mayAddMembers(A, [botUserId]), false);
+  delete process.env.OWL_PAYMENT_APPS;
+});
+
+test("bot provisioning refuses an existing human account", async () => {
+  const { id } = await createGroup("Test", A, []);
+  process.env.OWL_PAYMENT_APPS = JSON.stringify([{ appId: "test", botUserId: B, apiKeyHash: "b".repeat(64) }]);
+  assert.equal(await addPaymentBot(id, A, "test"), "conflict");
+  assert.equal(await areGroupMembers(id, [B]), false);
+  delete process.env.OWL_PAYMENT_APPS;
 });
