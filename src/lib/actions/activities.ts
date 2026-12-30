@@ -13,6 +13,7 @@ export type ActivityType =
   | "member_added"
   | "member_joined" // joined on their own via an invite link
   | "transaction_edited"
+  | "payment_reversed"
   | "transaction_deleted";
 
 export interface ActivityWithDetails {
@@ -27,6 +28,7 @@ export interface ActivityWithDetails {
   groupName: string;
   transactionId: string | null;
   transactionTitle: string | null;
+  reversed?: boolean;
   createdAt: string;
 }
 
@@ -82,12 +84,13 @@ export async function getActivitiesForUser(userId: string, limit = 50): Promise<
     db.select({ id: schema.groups.id, name: schema.groups.name })
       .from(schema.groups).where(inArray(schema.groups.id, feedGroupIds)),
     txIds.length > 0
-      ? db.select({ id: schema.transactions.id, title: schema.transactions.title })
+      ? db.select({ id: schema.transactions.id, title: schema.transactions.title, deleted: schema.transactions.isDeleted, batch: schema.transactions.externalBatchId })
           .from(schema.transactions).where(inArray(schema.transactions.id, txIds))
       : [],
   ]);
   const userNames = new Map(users.map((u) => [u.id, u.name]));
   const groupNames = new Map(groups.map((g) => [g.id, g.name]));
+  const reversed = new Set(transactions.filter(t => t.deleted && t.batch).map(t => t.id));
   const txTitles = new Map(transactions.map((t) => [t.id, t.title]));
 
   return rows.map((a) => ({
@@ -101,6 +104,7 @@ export async function getActivitiesForUser(userId: string, limit = 50): Promise<
     groupId: a.groupId,
     groupName: groupNames.get(a.groupId) ?? "Unknown group",
     transactionId: a.transactionId,
+    reversed: !!a.transactionId && reversed.has(a.transactionId),
     transactionTitle: a.transactionId ? txTitles.get(a.transactionId) ?? null : null,
     createdAt: a.createdAt,
   }));

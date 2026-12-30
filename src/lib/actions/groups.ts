@@ -385,7 +385,7 @@ export async function renameGroup(groupId: string, name: string): Promise<boolea
 
 export { removeGroupMember } from "./memberships";
 
-export type DeleteGroupResult = "deleted" | "not_found" | "has_balances";
+export type DeleteGroupResult = "external_history" | "deleted" | "not_found" | "has_balances";
 
 /**
  * Delete a group and its ledger — only when everyone in it is square.
@@ -398,6 +398,8 @@ export async function deleteGroup(groupId: string): Promise<DeleteGroupResult> {
   const db = getDb();
   const group = (await db.select().from(schema.groups).where(eq(schema.groups.id, groupId)))[0];
   if (!group) return "not_found";
+  if ((await db.select({ id: schema.externalBatches.id }).from(schema.externalBatches)
+    .where(eq(schema.externalBatches.groupId, groupId)).limit(1)).length) return "external_history";
   const nets = await getGroupNetBalances(groupId);
   if (nets.some((n) => Math.abs(n.net) >= 0.005)) return "has_balances";
 

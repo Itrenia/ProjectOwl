@@ -1,7 +1,7 @@
 import { visibleGroup } from "./memberships";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
-import { eq, desc, and, inArray, getTableColumns } from "drizzle-orm";
+import { eq, desc, isNull, and, inArray, getTableColumns } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
 import { logActivity } from "./activities";
@@ -85,79 +85,85 @@ type DbTx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0
  * Shared by create and edit: an edit deletes the old rows and writes these
  * afresh, so both paths store exactly the same shape.
  */
-async function writeTransactionRows(tx: DbTx, txId: string, input: CreateTransactionInput): Promise<void> {
-  // Insert payer rows. Always written, even for a single payer, so the
-  // balance math has one shape to read rather than branching on whether a
-  // transaction predates multi-payer.
-  // A single payer is recorded as having covered the SHARE SUM, not
-  // totalAmount. The two are normally identical, but the API tolerates a cent
-  // of drift on each independently — and net balance is
-  // sum(paid) - sum(share), so any gap between them is money that never
-  // settles. Deriving from shares keeps the ledger conserving by
-  // construction, and matches what payersOf() does for pre-multi-payer rows.
-  const shareSum = input.participants.reduce((s, p) => s + p.shareAmount, 0);
-  const payers =
-    input.payers && input.payers.length > 0
-      ? input.payers
-      : [{ userId: input.paidByUserId, amountPaid: Math.round(shareSum * 100) / 100 }];
+async function writeTransactionRows(tx: DbTx, entries: { id: string; input: CreateTransactionInput }[]) {
+  const payerRows: (typeof schema.transactionPayers.$inferInsert)[] = [];
+  const shares: (typeof schema.participants.$inferInsert)[] = [];
+  for (const { id: txId, input } of entries) {
+    // Insert payer rows. Always written, even for a single payer, so the
+    // balance math has one shape to read rather than branching on whether a
+    // transaction predates multi-payer.
+    // A single payer is recorded as having covered the SHARE SUM, not
+    // totalAmount. The two are normally identical, but the API tolerates a cent
+    // of drift on each independently — and net balance is
+    // sum(paid) - sum(share), so any gap between them is money that never
+    // settles. Deriving from shares keeps the ledger conserving by
+    // construction, and matches what payersOf() does for pre-multi-payer rows.
+    const shareSum = input.participants.reduce((s, p) => s + p.shareAmount, 0);
+    const payers =
+      input.payers && input.payers.length > 0
+        ? input.payers
+        : [{ userId: input.paidByUserId, amountPaid: Math.round(shareSum * 100) / 100 }];
 
-  for (const payer of payers) {
-    await tx.insert(schema.transactionPayers).values({
-      id: `tp-${uuid().slice(0, 12)}`,
-      transactionId: txId,
-      userId: payer.userId,
-      amountPaid: payer.amountPaid,
-      originalAmountPaid: "originalAmountPaid" in payer ? payer.originalAmountPaid ?? null : null,
-    });
-  }
-
-  // Insert items — descriptive line items only, no split data attached
-  const insertedItemIds: string[] = [];
-  for (const item of input.items ?? []) {
-    // Skip items with empty names to prevent NOT NULL constraint failures
-    if (!item.name || item.name.trim() === '') {
-      console.warn('Skipping item with empty name:', item);
-      continue;
+    for (const payer of payers) {
+      payerRows.push({
+        id: `tp-${uuid().slice(0, 12)}`,
+        transactionId: txId,
+        userId: payer.userId,
+        amountPaid: payer.amountPaid,
+        originalAmountPaid: "originalAmountPaid" in payer ? payer.originalAmountPaid ?? null : null,
+      });
     }
 
-    const itemId = `item-${uuid().slice(0, 8)}`;
-    insertedItemIds.push(itemId);
-    await tx.insert(schema.transactionItems).values({
-      id: itemId,
-      transactionId: txId,
-      name: item.name.trim(), // Trim whitespace from item names
-      quantity: item.quantity,
-      price: item.price,
-    });
-  }
+    // Insert items — descriptive line items only, no split data attached
+    const insertedItemIds: string[] = [];
+    for (const item of input.items ?? []) {
+      // Skip items with empty names to prevent NOT NULL constraint failures
+      if (!item.name || item.name.trim() === '') {
+        console.warn('Skipping item with empty name:', item);
+        continue;
+      }
 
-  // Insert item-level assignments (from scan allocation)
-  for (let i = 0; i < (input.itemAssignments?.length ?? 0); i++) {
-    const assignments = input.itemAssignments![i];
-    if (!assignments || assignments.length === 0) continue;
-    const itemId = insertedItemIds[i];
-    if (!itemId) continue;
-    for (const assignment of assignments) {
-      await tx.insert(schema.itemAssignments).values({
-        id: `ia-${uuid().slice(0, 8)}`,
-        itemId,
-        userId: assignment.userId,
-        shareAmount: assignment.shareAmount,
+      const itemId = `item-${uuid().slice(0, 8)}`;
+      insertedItemIds.push(itemId);
+      await tx.insert(schema.transactionItems).values({
+        id: itemId,
+        transactionId: txId,
+        name: item.name.trim(), // Trim whitespace from item names
+        quantity: item.quantity,
+        price: item.price,
+      });
+    }
+
+    // Insert item-level assignments (from scan allocation)
+    for (let i = 0; i < (input.itemAssignments?.length ?? 0); i++) {
+      const assignments = input.itemAssignments![i];
+      if (!assignments || assignments.length === 0) continue;
+      const itemId = insertedItemIds[i];
+      if (!itemId) continue;
+      for (const assignment of assignments) {
+        await tx.insert(schema.itemAssignments).values({
+          id: `ia-${uuid().slice(0, 8)}`,
+          itemId,
+          userId: assignment.userId,
+          shareAmount: assignment.shareAmount,
+        });
+      }
+    }
+
+    // Insert participants — the split, once, for the whole transaction
+    for (const participant of input.participants) {
+      shares.push({
+        id: uuid(),
+        transactionId: txId,
+        userId: participant.userId,
+        shareAmount: participant.shareAmount,
+        shares: participant.shares ?? null,
+        originalShareAmount: participant.originalShareAmount ?? null,
       });
     }
   }
-
-  // Insert participants — the split, once, for the whole transaction
-  for (const participant of input.participants) {
-    await tx.insert(schema.participants).values({
-      id: uuid(),
-      transactionId: txId,
-      userId: participant.userId,
-      shareAmount: participant.shareAmount,
-      shares: participant.shares ?? null,
-      originalShareAmount: participant.originalShareAmount ?? null,
-    });
-  }
+  if (payerRows.length) await tx.insert(schema.transactionPayers).values(payerRows);
+  if (shares.length) await tx.insert(schema.participants).values(shares);
 }
 
 /**
@@ -180,7 +186,7 @@ export async function updateTransaction(id: string, input: CreateTransactionInpu
         transactionDate: input.transactionDate,
         updatedAt: localTimestamp(),
       })
-      .where(and(eq(schema.transactions.id, id), eq(schema.transactions.isDeleted, false)))
+      .where(and(eq(schema.transactions.id, id), isNull(schema.transactions.externalBatchId), eq(schema.transactions.isDeleted, false)))
       .returning({ id: schema.transactions.id });
     if (updated.length === 0) return;
     found = true;
@@ -188,7 +194,7 @@ export async function updateTransaction(id: string, input: CreateTransactionInpu
     // Item assignments cascade from items.
     await tx.delete(schema.transactionItems).where(eq(schema.transactionItems.transactionId, id));
     await tx.delete(schema.participants).where(eq(schema.participants.transactionId, id));
-    await writeTransactionRows(tx, id, input);
+    await writeTransactionRows(tx, [{ id, input }]);
   });
   if (found) {
     await logActivity({ type: "transaction_edited", userId: actorId, amount: input.totalAmount, groupId: input.groupId, transactionId: id });
@@ -196,41 +202,45 @@ export async function updateTransaction(id: string, input: CreateTransactionInpu
   return found;
 }
 
-/** Create a full transaction with its (unsplit) line items, item-level assignments, and participant shares. */
-export async function createTransaction(input: CreateTransactionInput): Promise<Transaction> {
-  const db = getDb();
-  const txId = `tx-${uuid().slice(0, 12)}`;
+/** Trusted provenance is supplied separately, never copied from the normal request body. */
+type Entry = {
+  input: CreateTransactionInput;
+  external?: { batchId: string; appId: string; reference: string };
+};
 
-  await db.transaction(async (tx) => {
-    // Insert the transaction
-    await tx.insert(schema.transactions).values({
-      id: txId,
-      title: input.title,
-      type: input.type ?? "expense",
-      totalAmount: input.totalAmount,
-      ...currencyColumns(input),
-      paidByUserId: input.paidByUserId,
-      groupId: input.groupId,
-      transactionDate: input.transactionDate,
-      notes: input.notes ?? null,
-      receiptImage: input.receiptImage ?? null,
-      createdAt: localTimestamp(),
-    });
-
-    await writeTransactionRows(tx, txId, input);
-  });
-
-  await logActivity({
+export async function createTransactionsInTx(tx: DbTx, entries: Entry[]): Promise<Transaction[]> {
+  const createdAt = localTimestamp();
+  const rows = entries.map(entry => ({ ...entry, id: `tx-${uuid()}` }));
+  const saved = await tx.insert(schema.transactions).values(rows.map(({ id, input, external }) => ({
+    id, createdAt,
+    title: input.title,
+    type: input.type ?? "expense",
+    totalAmount: input.totalAmount,
+    ...currencyColumns(input),
+    paidByUserId: input.paidByUserId,
+    groupId: input.groupId,
+    transactionDate: input.transactionDate,
+    notes: input.notes ?? null,
+    receiptImage: input.receiptImage ?? null,
+    externalBatchId: external?.batchId,
+    externalAppId: external?.appId,
+    externalReference: external?.reference,
+  }))).returning();
+  await writeTransactionRows(tx, rows);
+  await tx.insert(schema.activities).values(rows.map(({ id, input }) => ({
+    id: `act-${uuid()}`, createdAt,
     type: input.type === "payment" ? "payment" : "transaction",
     userId: input.paidByUserId,
-    // A payment's recipient is its sole participant.
     relatedUserId: input.type === "payment" ? input.participants[0]?.userId : undefined,
     amount: input.totalAmount,
     groupId: input.groupId,
-    transactionId: txId,
-  });
+    transactionId: id,
+  })));
+  return saved;
+}
 
-  return (await db.select().from(schema.transactions).where(eq(schema.transactions.id, txId)))[0]!;
+export async function createTransaction(input: CreateTransactionInput): Promise<Transaction> {
+  return getDb().transaction(async tx => (await createTransactionsInTx(tx, [{ input }]))[0]);
 }
 
 /** A group's name and list position (nulls when the transaction predates groups). */
@@ -467,7 +477,7 @@ export async function deleteTransaction(id: string): Promise<boolean> {
   const updated = await db
     .update(schema.transactions)
     .set({ isDeleted: true, updatedAt: localTimestamp() })
-    .where(eq(schema.transactions.id, id))
+    .where(and(eq(schema.transactions.id, id), isNull(schema.transactions.externalBatchId), eq(schema.transactions.isDeleted, false)))
     .returning({ id: schema.transactions.id });
   return updated.length > 0;
 }

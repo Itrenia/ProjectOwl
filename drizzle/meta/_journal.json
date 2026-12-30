@@ -71,6 +71,13 @@
       "when": 1798553600787,
       "tag": "0009_soft_remove_members",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798554447602,
+      "tag": "0010_external_batches",
+      "breakpoints": true
     }
   ]
 }

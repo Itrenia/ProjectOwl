@@ -21,6 +21,11 @@ import { createTransaction, getTransaction, getTransactions, updateTransaction }
 import { acceptGroupInvite, createGroupInvite, getInvitePreview } from "../src/lib/actions/invites";
 import { getActivitiesForUser, logActivity } from "../src/lib/actions/activities";
 
+import { createHash, randomBytes } from "node:crypto";
+import { POST as submit } from "../src/app/api/external/v1/transactions/batch/route";
+import { POST as reverse } from "../src/app/api/external/v1/transactions/batches/[batchId]/reverse/route";
+import { deleteTransaction } from "../src/lib/actions/transactions";
+
 const db = drizzle(new PGlite(), { schema });
 const client = (db as unknown as { $client: PGlite }).$client;
 
@@ -220,4 +225,110 @@ test("activity feed resolves every name in a fixed number of queries", async (t)
     ]
   );
   assert.deepEqual(await getActivitiesForUser("u-stranger"), []);
+});
+
+const token = randomBytes(32).toString("hex");
+function request(body: unknown, secret = token) {
+  return new Request("https://example.invalid", {
+    method: "POST", headers: { Authorization: "Bearer " + secret }, body: JSON.stringify(body),
+  });
+}
+const undo = (batchId = "round-1") => reverse(request({}), { params: Promise.resolve({ batchId }) });
+async function setupExternal() {
+  process.env.OWL_ITREPREDICT_KEY_SHA256 = createHash("sha256").update(token).digest("hex");
+  process.env.OWL_ITREPREDICT_BOT_USER_ID = C;
+  for (const [i, id] of [A, B, C].entries()) {
+    await db.update(schema.users).set({ telegramId: String(i + 1) }).where(eq(schema.users.id, id));
+  }
+  const group = await createGroup("Test", A, [B, C]);
+  return {
+    groupId: group.id, batchId: "round-1", description: "Result",
+    transactions: [
+      { referenceId: "win", telegramUserId: "1", type: "CREDIT_USER", amountCents: 1201 },
+      { referenceId: "loss", telegramUserId: "2", type: "DEBIT_USER", amountCents: 1201 },
+    ],
+  };
+}
+
+test("one app key works across groups only while the bot is active", async () => {
+  const body = await setupExternal();
+  assert.equal((await submit(request(body, "x".repeat(64)))).status, 401);
+  assert.equal((await reverse(request({}, "bad"), { params: Promise.resolve({ batchId: body.batchId }) })).status, 401);
+  assert.equal((await submit(request({ ...body, botUserId: A }))).status, 400);
+  const second = await createGroup("Second", A, [B]);
+  assert.equal((await submit(request({ ...body, groupId: second.id }))).status, 403);
+  await addGroupMembers(second.id, [C], A);
+  assert.equal((await submit(request(body))).status, 200);
+  const next = { ...body, groupId: second.id, batchId: "round-2",
+    transactions: body.transactions.map(r => ({ ...r, referenceId: r.referenceId + "-2" })) };
+  assert.equal((await submit(request(next))).status, 200);
+  await removeGroupMember(second.id, C, A);
+  assert.equal((await submit(request(next))).status, 403);
+  assert.equal((await undo("round-2")).status, 403);
+  assert.equal((await undo()).status, 200);
+  assert.equal(await netOf(second.id, A), 12.01);
+});
+
+test("invalid batches leave no transaction, activity or idempotency record", async () => {
+  const body = await setupExternal();
+  const before = await getActivitiesForUser(A);
+  const [win, loss] = body.transactions;
+  for (const [row, status] of [
+    [{ ...loss, amountCents: 1200 }, 422],
+    [{ ...loss, amountCents: 0.1 }, 400],
+    [{ ...loss, referenceId: win.referenceId }, 422],
+    [{ ...loss, telegramUserId: "3" }, 422],
+    [{ ...loss, telegramUserId: "999" }, 422],
+  ] as const) {
+    assert.equal((await submit(request({ ...body, transactions: [win, row] }))).status, status);
+  }
+  assert.deepEqual(await db.select().from(schema.transactions), []);
+  assert.deepEqual(await db.select().from(schema.externalBatches), []);
+  assert.deepEqual(await getActivitiesForUser(A), before);
+  assert.equal((await submit(request(body))).status, 200);
+});
+
+test("removed member, immutable payments, retries and soft reversal preserve the ordinary ledger", async () => {
+  const body = await setupExternal();
+  const id = body.groupId;
+  await payment(id, A, B, 5);
+  await removeGroupMember(id, B, A);
+  const first = await (await submit(request(body))).json();
+  assert.equal(first.data.status, "COMPLETED");
+  assert.deepEqual(await (await submit(request(body))).json(), first);
+  assert.equal((await submit(request({ ...body, description: "changed" }))).status, 409);
+  assert.equal(await netOf(id, C), 0);
+  assert.equal(await netOf(id, A), 17.01);
+  assert.equal(await netOf(id, B), -17.01);
+  assert.equal(await getGroupPage(id, B), undefined);
+  const txId = first.data.transactions[0].transactionId;
+  assert.equal(await deleteTransaction(txId), false);
+  assert.equal(await updateTransaction(txId, { title: "Edit", groupId: id, transactionDate: today,
+    paidByUserId: A, totalAmount: 1, participants: [{ userId: C, shareAmount: 1 }] }, A), false);
+  assert.equal(await deleteGroup(id), "external_history");
+  assert.equal((await undo("missing")).status, 404);
+  const reversed = await (await undo()).json();
+  assert.equal(reversed.data.status, "REVERSED");
+  assert.deepEqual(await (await undo()).json(), reversed);
+  assert.deepEqual(await (await submit(request(body))).json(), reversed);
+  assert.equal((await submit(request({ ...body, batchId: "other" }))).status, 409);
+  const rows = await db.select().from(schema.transactions);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.filter(r => r.isDeleted && r.externalBatchId).length, 2);
+  assert.equal((await getActivitiesForUser(A)).filter(a => a.type === "payment_reversed").length, 2);
+  assert.equal(await netOf(id, A), 5);
+  assert.equal(await netOf(id, B), -5);
+  assert.equal(await netOf(id, C), 0);
+  assert.equal(await getTransaction(txId, A), undefined);
+});
+
+test("a failed reversal rolls back every write", async () => {
+  const body = await setupExternal();
+  assert.equal((await submit(request(body))).status, 200);
+  // Simulate an inconsistent batch count after import. Reversal must fail closed.
+  await db.update(schema.externalBatches).set({ entryCount: 3 });
+  assert.equal((await undo()).status, 409);
+  assert.equal((await db.select().from(schema.externalBatches))[0].reversedAt, null);
+  assert.equal((await db.select().from(schema.transactions)).filter(r => r.isDeleted).length, 0);
+  assert.equal(await netOf(body.groupId, A), 12.01);
 });

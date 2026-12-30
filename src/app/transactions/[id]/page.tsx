@@ -217,14 +217,16 @@ function ExpenseView({
         </div>
       )}
 
-      <div className="mt-auto pt-10 grid grid-cols-[110px_1fr] gap-3">
+      {tx.externalBatchId ? (
+        <p className="mt-auto pt-10 text-center text-sm text-[var(--ds-muted)]">Managed by {tx.externalAppId}. Only the full batch can be reversed.</p>
+      ) : <div className="mt-auto pt-10 grid grid-cols-[110px_1fr] gap-3">
         <button type="button" onClick={() => setConfirmDelete(true)} className="ds-btn ds-btn-danger-outline !text-[15px]">Delete</button>
         {!isPayment ? (
           <button type="button" onClick={edit} className="ds-btn ds-btn-primary">Edit</button>
         ) : (
           <span />
         )}
-      </div>
+      </div>}
 
       <PayerSheet open={drawer === "payer"} onClose={() => setDrawer(null)} tx={tx} meId={user.id} />
       <SplitSheet open={drawer === "split"} onClose={() => setDrawer(null)} tx={tx} meId={user.id} />

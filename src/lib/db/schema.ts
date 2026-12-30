@@ -86,6 +86,21 @@ export const activities = pgTable("activities", {
 ]);
 
 // ── Transactions ─────────────────────────────────────────────────────
+export const externalBatches = pgTable("external_batches", {
+  id: text("id").primaryKey(),
+  appId: text("app_id").notNull(),
+  batchId: text("batch_id").notNull(),
+  groupId: text("group_id").notNull().references(() => groups.id),
+  botUserId: text("bot_user_id").notNull().references(() => users.id),
+  requestHash: text("request_hash").notNull(),
+  entryCount: integer("entry_count").notNull(),
+  createdAt: text("created_at").notNull(),
+  reversedAt: text("reversed_at"),
+}, (t) => [
+  uniqueIndex("external_batch_per_app").on(t.appId, t.batchId),
+  index("external_batches_group").on(t.groupId),
+]);
+
 export const transactions = pgTable("transactions", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
@@ -108,8 +123,13 @@ export const transactions = pgTable("transactions", {
   receiptImage: text("receipt_image"), // base64 or path
   createdAt: text("created_at").default(textTimestamp()).notNull(),
   updatedAt: text("updated_at").default(textTimestamp()).notNull(),
+  externalBatchId: text("external_batch_id").references(() => externalBatches.id),
+  externalAppId: text("external_app_id"),
+  externalReference: text("external_reference"),
   isDeleted: boolean("is_deleted").notNull().default(false), // soft delete — row kept for ledger history
 }, (t) => [
+  uniqueIndex("external_reference_per_app").on(t.externalAppId, t.externalReference),
+  index("transactions_external_batch").on(t.externalBatchId),
   index("idx_transactions_paid_by").on(t.paidByUserId),
   index("idx_transactions_date").on(t.transactionDate),
   index("idx_transactions_group").on(t.groupId),

@@ -105,6 +105,9 @@ export async function DELETE(
     if (!(await groupIfCreator(id, me.id))) return forbidden();
 
     const result = await deleteGroup(id);
+    if (result === "external_history") {
+      return NextResponse.json(apiError("Groups with external payment history cannot be deleted.", CODES.FORBIDDEN), { status: 409 });
+    }
     if (result === "has_balances") {
       return NextResponse.json<ApiErrorResponse>(
         apiError("Everyone has to settle up before the group can be deleted.", CODES.OPEN_BALANCES),

@@ -306,6 +306,7 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    if (tx.externalBatchId) return forbidden();
     const success = await deleteTransaction(txId);
     if (!success) {
       return NextResponse.json<ApiErrorResponse>(

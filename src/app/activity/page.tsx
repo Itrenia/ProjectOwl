@@ -33,6 +33,10 @@ function lookOf(a: ActivityWithDetails, meId: string): Look {
   const title = a.transactionTitle ?? "an expense";
   const toTx = a.transactionId ? `/transactions/${a.transactionId}` : `/groups/${a.groupId}`;
   const toGroup = `/groups/${a.groupId}`;
+  if (a.type === "payment_reversed" || (a.type === "payment" && a.reversed)) {
+    const text = a.type === "payment_reversed" ? `${actor} reversed ${title}` : `${title} (reversed)`;
+    return { icon: <CloseIcon size={16} />, bg: "#E4E2EA", text, muted: true, href: toGroup };
+  }
   switch (a.type) {
     case "transaction":
       return { icon: <PlusIcon size={18} />, bg: "#BAC8E0", text: `${actor} added ${title}`, href: toTx };
@@ -91,7 +95,7 @@ export default function ActivityPage() {
           <ul className="ds-card !rounded-[20px] overflow-hidden">
             {list.map((a, i) => {
               const look = lookOf(a, user.id);
-              const showAmount = a.amount != null && ["transaction", "payment", "settlement", "transaction_edited", "transaction_deleted"].includes(a.type);
+              const showAmount = a.amount != null && ["transaction", "payment", "settlement", "transaction_edited", "transaction_deleted", "payment_reversed"].includes(a.type);
               return (
                 <li key={a.id} className={i ? "border-t border-[rgb(31_31_31/0.07)]" : ""}>
                   <button type="button" onClick={() => router.push(look.href)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
