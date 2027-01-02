@@ -52,6 +52,11 @@ renewed cookie is propagated back to the browser. Invalid sessions and denied me
 invalid responses fail closed. Tokens are not accepted from query strings,
 request bodies, display names or browser storage.
 
+Each Owl instance remembers a verified session in memory for 60 seconds, keyed
+by the cookie's SHA-256, and skips the Hub call while it lasts. Rejections,
+errors and renewals are never remembered. A removal that Hub has already noticed
+can therefore take up to 60 more seconds to reach Owl.
+
 Hub-only login needs no Telegram credentials in Owl or Hub signing secret.
 Optional standalone Telegram login uses Owl's own client credentials and session
 secret, as described in the standalone guide. Owl keeps its own

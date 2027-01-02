@@ -1,8 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, CloseIcon } from "./icons";
+import { BASE_CURRENCY, formatMoney } from "@/lib/currency";
+
+/** Round X button for a screen header: leaves the flow (iOS-style Cancel). */
+export function CancelButton({ onClick, label = "Cancel" }: { onClick: () => void; label?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="ds-btn ds-btn-ghost !w-10 !h-10 !p-0 !rounded-full shrink-0">
+      <CloseIcon size={18} strokeWidth={2.2} />
+    </button>
+  );
+}
 
 /* ── Money ───────────────────────────────────────────────────────── */
 
@@ -12,6 +22,18 @@ const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximum
 export const usd = (n: number) => `$${money.format(Math.abs(n))}`;
 /** +$12.00 / -$12.00 (zero is unsigned). */
 export const signedUsd = (n: number) => (Math.abs(n) < 0.005 ? usd(0) : `${n > 0 ? "+" : "-"}${usd(n)}`);
+
+/**
+ * The currency the amounts inside a subtree are in. The expense composer and
+ * the expense view set it to the expense's own currency; everything else
+ * (balances, settle-up, payments) is base currency and uses `usd()`.
+ */
+export const MoneyCurrency = createContext<string>(BASE_CURRENCY);
+/** Formatter for the surrounding `MoneyCurrency`: "$12.00", "JP¥1,200". */
+export function useMoney(): (n: number) => string {
+  const currency = useContext(MoneyCurrency);
+  return useCallback((n: number) => formatMoney(n, currency), [currency]);
+}
 export const toneClass = (n: number) => (n > 0.005 ? "ds-pos" : n < -0.005 ? "ds-neg" : "");
 
 /* ── Avatars ─────────────────────────────────────────────────────── */

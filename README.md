@@ -81,6 +81,7 @@ From scratch: `dropdb projectowl && createdb projectowl && npm run db:migrate &&
 | Method | Route | Purpose |
 |---|---|---|
 | `POST` | `/api/receipts/extract` | Upload receipt image → returns structured JSON from Gemini |
+| `GET` | `/api/fx?from=JPY&date=` | ECB rate (via Frankfurter) to convert a currency into SGD, used to prefill the expense form |
 | `GET` | `/api/groups?userId=` | List a user's groups (members, your net position, settled flag) |
 | `POST` | `/api/groups` | Create a group `{ name, creatorId, memberIds? }` |
 | `GET` | `/api/groups/[id]?userId=` | Group detail: member balances, pairwise nets, transfer plan, down-bad ranking |

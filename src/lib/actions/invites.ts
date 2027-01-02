@@ -1,10 +1,10 @@
+import { configuredBots } from "@/lib/auth/payment-apps";
 import { getDb, schema } from "@/lib/db";
 import { publicUserColumns } from "@/lib/db/public-user";
 import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { v4 as uuid } from "uuid";
 import { localTimestamp } from "@/lib/time";
-import { logActivity } from "./activities";
+import { activateMember } from "./memberships";
 import { getGroupMemberIds } from "./groups";
 import type { User } from "./users";
 
@@ -93,19 +93,12 @@ export async function getInvitePreview(token: string, viewerId: string): Promise
  * the groupId without inserting. Null = unknown or expired token.
  */
 export async function acceptGroupInvite(token: string, user: User): Promise<string | null> {
-  const db = getDb();
-  const invite = (await db.select().from(schema.groupInvites).where(eq(schema.groupInvites.token, token)))[0];
-  if (!invite || isExpired(invite)) return null;
-
-  const memberIds = await getGroupMemberIds(invite.groupId);
-  if (memberIds.includes(user.id)) return invite.groupId;
-
-  await db.insert(schema.groupMembers).values({
-    id: `gm-${uuid().slice(0, 8)}`,
-    groupId: invite.groupId,
-    userId: user.id,
-    createdAt: localTimestamp(),
+  if (user.email.endsWith("@bots.invalid") || configuredBots().some(bot => bot.botUserId === user.id)) return null;
+  return getDb().transaction(async (tx) => {
+    const [invite] = await tx.select().from(schema.groupInvites)
+      .where(eq(schema.groupInvites.token, token)).for("share");
+    if (!invite || isExpired(invite)) return null;
+    await activateMember(tx, invite.groupId, user.id, user.id, "member_joined");
+    return invite.groupId;
   });
-  await logActivity({ type: "member_joined", userId: user.id, groupId: invite.groupId });
-  return invite.groupId;
 }

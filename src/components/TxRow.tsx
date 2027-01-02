@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMoney, isForeign } from "@/lib/currency";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
 import { usd } from "./ui/kit";
 
@@ -83,7 +84,8 @@ export default function TxRow({
           {isPayment ? `${payerName} paid ${to?.id === meId ? "you" : to?.name ?? "someone"}` : tx.title}
         </span>
         <span className="block text-[11.5px] text-[var(--ds-muted)] truncate">
-          {multi ? `${tx.payers.length} people paid` : `${payerName} paid`} {usd(tx.totalAmount)}
+          {multi ? `${tx.payers.length} people paid` : `${payerName} paid`}{" "}
+          {isForeign(tx.currency) && tx.originalAmount != null ? formatMoney(tx.originalAmount, tx.currency) : usd(tx.totalAmount)}
           {showGroup && tx.groupName ? ` · ${tx.groupName}` : ""}
         </span>
       </span>

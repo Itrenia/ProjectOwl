@@ -14,13 +14,15 @@ import { scanReceipt } from "@/lib/scan-receipt";
 import { tapError, tapMedium } from "@/lib/haptics";
 import type { GroupSummary } from "@/lib/actions/groups";
 import type { TransactionWithDetails } from "@/lib/actions/transactions";
-import { isClosedGroup } from "@/lib/groups-view";
+import { isClosedGroup, useLoadOnEnter } from "@/lib/groups-view";
+import { usePageData } from "@/lib/use-page-data";
 import GroupSelect from "./ui/GroupSelect";
-import { BackPill, usd } from "./ui/kit";
-import { LockIcon, SparkleIcon } from "./ui/icons";
+import { BackPill, CancelButton, MoneyCurrency } from "./ui/kit";
+import { BASE_CURRENCY, CURRENCIES, formatMoney, formatRate, inOriginalCurrency, isForeign, isSupportedCurrency, isValidRate } from "@/lib/currency";
+import { ChevronDown, LockIcon, SparkleIcon } from "./ui/icons";
 import Calculator from "./expense/Calculator";
 import DateField, { todayYmd } from "./expense/DateField";
-import ShareSheet, { evenShares, type ShareResult } from "./expense/ShareSheet";
+import ShareSheet, { evenShares, sharesSplit, type ShareResult } from "./expense/ShareSheet";
 import ItreAIAssign, { type ItreAIResult } from "./expense/ItreAIAssign";
 import { ErrorScreen, LoadingScreen, ScanScreen } from "./expense/ItreAIScreens";
 import { AmountCard, FieldLabel, PaidSplitCard } from "./expense/parts";
@@ -28,7 +30,8 @@ import { AmountCard, FieldLabel, PaidSplitCard } from "./expense/parts";
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 type Stage = "form" | "scan" | "loading" | "error" | "assign" | "finish";
-type ScanData = typeof DEMO_RECEIPT;
+type ScanData = typeof DEMO_RECEIPT & { currency?: string };
+type RateState = { status: "idle" | "loading" | "fetched" | "failed" | "typed"; date?: string };
 
 /** Rebuild a saved expense's item claims as per-item share lists. */
 function savedAssignments(tx: TransactionWithDetails) {
@@ -64,17 +67,31 @@ export default function ExpenseComposer({
   const queryGroupId = searchParams.get("groupId") || "";
   const isEdit = !!editing;
 
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [user] = useState<SessionUser | null>(getSessionUser);
+  const { data: allGroups, refresh: refreshGroups } = usePageData<GroupSummary[]>(
+    user && `/api/groups?userId=${user.id}`,
+    "Couldn't load your groups"
+  );
+
+  // A foreign-currency expense is edited in the currency it was entered in;
+  // the API converts it to the base currency again on save (#141).
+  const editingIn = useMemo(() => (editing ? inOriginalCurrency(editing) : undefined), [editing]);
 
   const [groupId, setGroupId] = useState(editing?.groupId ?? queryGroupId);
   const [title, setTitle] = useState(editing?.title ?? "");
-  const [amount, setAmount] = useState(editing?.totalAmount ?? 0);
+  const [amount, setAmount] = useState(editingIn?.totalAmount ?? 0);
   const [date, setDate] = useState(editing?.transactionDate?.slice(0, 10) ?? todayYmd());
-  const [payer, setPayer] = useState<ShareResult>(() => initialPayer(editing));
-  const [split, setSplit] = useState<ShareResult | null>(() => initialSplit(editing));
+  const [payer, setPayer] = useState<ShareResult>(() => initialPayer(editingIn));
+  const [split, setSplit] = useState<ShareResult | null>(() => initialSplit(editingIn));
   // A saved itemised expense keeps its items until its split is changed by hand.
-  const [keptItems, setKeptItems] = useState(() => (editing && editing.items.length > 0 ? editing : null));
+  const [keptItems, setKeptItems] = useState(() => (editingIn && editingIn.items.length > 0 ? editingIn : null));
+
+  const [currency, setCurrency] = useState(isForeign(editing?.currency) ? editing!.currency! : BASE_CURRENCY);
+  const [rateText, setRateText] = useState(editing?.exchangeRate ? formatRate(editing.exchangeRate) : "");
+  // An edited expense keeps the rate it was saved with unless it's retyped.
+  const [rateState, setRateState] = useState<RateState>({ status: editing?.exchangeRate ? "typed" : "idle" });
+  const foreign = isForeign(currency);
+  const rate = Number(rateText);
 
   const [stage, setStage] = useState<Stage>("form");
   const [scanned, setScanned] = useState<{ items: AllocItem[]; adjustments: Adjustments; receiptTotal?: number } | null>(null);
@@ -88,17 +105,20 @@ export default function ExpenseComposer({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    const me = getSessionUser();
-    if (!me) return;
-    setUser(me);
-    setPayer((p) => (p.selected.length ? p : { mode: "simple", selected: [me.id], values: {} }));
-    appFetch(`/api/groups?userId=${me.id}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setGroups((json.data as GroupSummary[]).filter((g) => !isClosedGroup(g) || g.id === editing?.groupId));
-      })
-      .catch(() => {});
-  }, [editing?.groupId]);
+    if (user) setPayer((p) => (p.selected.length ? p : { mode: "simple", selected: [user.id], values: {} }));
+  }, [user]);
+
+  // Fetched as soon as the form exists, so swiping to it finds it ready, and
+  // again each time the tab is opened.
+  useEffect(() => refreshGroups(), [refreshGroups]);
+  useLoadOnEnter("/transactions/new", refreshGroups);
+
+  // The picked group stays listed even if a refresh finds it has closed:
+  // losing it would empty the split of a half-entered expense.
+  const groups = useMemo(
+    () => (allGroups ?? []).filter((g) => !isClosedGroup(g) || g.id === groupId || g.id === editing?.groupId),
+    [allGroups, groupId, editing?.groupId]
+  );
 
   // ?groupId= from a group page's ADD.
   useEffect(() => {
@@ -107,15 +127,22 @@ export default function ExpenseComposer({
 
   const group = groups.find((g) => g.id === groupId);
   const members = useMemo(() => group?.members ?? editing?.participants.map((p) => p.user) ?? [], [group, editing]);
-  const nameOf = (id: string) => (id === user?.id ? "You" : members.find((m) => m.id === id)?.name ?? "Someone");
+  const realName = (id: string) => members.find((m) => m.id === id)?.name ?? (id === user?.id ? user.name : "Someone");
+  const nameOf = (id: string) => (id === user?.id ? "You" : realName(id));
 
   // ── Resolved money ──────────────────────────────────────────────
   const shares = useMemo<Record<string, number>>(() => {
     if (ai) return ai.totals;
-    if (split) return split.mode === "simple" ? evenShares(split.selected, amount) : split.values;
+    if (split) {
+      if (split.mode === "simple") return evenShares(split.selected, amount);
+      // Shares follow the total, so changing the amount keeps the split whole.
+      if (split.unit === "shares" && split.shares) return sharesSplit(split.shares, amount);
+      return split.values;
+    }
     if (keptItems) return Object.fromEntries(keptItems.participants.map((p) => [p.user.id, p.shareAmount]));
-    return {};
-  }, [ai, split, keptItems, amount]);
+    // Nothing picked yet: split evenly across the whole group (#81).
+    return evenShares(members.map((m) => m.id), amount);
+  }, [ai, split, keptItems, amount, members]);
   const shareSum = round2(Object.values(shares).reduce((a, b) => a + b, 0));
   const payers = useMemo<Record<string, number>>(
     () => (payer.mode === "simple" ? (payer.selected[0] ? { [payer.selected[0]]: amount } : {}) : payer.values),
@@ -126,10 +153,50 @@ export default function ExpenseComposer({
   const hasSplit = Object.keys(shares).length > 0;
   const splitGap = hasSplit ? round2(amount - shareSum) : 0;
   const payGap = round2(amount - paidSum);
-  const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit;
+  const rateOk = !foreign || isValidRate(rate);
+  const ready = !!groupId && title.trim().length > 0 && amount > 0 && hasSplit && rateOk;
   const canSave = ready && Math.abs(splitGap) < 0.01 && Math.abs(payGap) < 0.01;
 
-  const splitLabel = !split ? "Split with…" : split.mode === "simple" ? `Split evenly (${split.selected.length})` : "Custom split";
+  // ── Exchange rate: prefilled from the day's ECB rate, always editable ──
+  useEffect(() => {
+    if (!foreign || rateState.status === "typed") return;
+    const manual = CURRENCIES.find((c) => c.code === currency)?.manualRate;
+    if (manual) {
+      setRateText("");
+      setRateState({ status: "failed" });
+      return;
+    }
+    let live = true;
+    setRateState({ status: "loading" });
+    appFetch(`/api/fx?from=${currency}&date=${date}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!live) return;
+        if (json.success) {
+          setRateText(formatRate(json.data.rate));
+          setRateState({ status: "fetched", date: json.data.date });
+        } else {
+          setRateText("");
+          setRateState({ status: "failed" });
+        }
+      })
+      .catch(() => live && (setRateText(""), setRateState({ status: "failed" })));
+    return () => {
+      live = false;
+    };
+    // rateState is read, not watched: typing a rate must not refetch.
+  }, [foreign, currency, date]);
+
+  const changeCurrency = (code: string) => {
+    if (code === currency) return;
+    setCurrency(code);
+    setRateText("");
+    setRateState({ status: "idle" });
+  };
+
+  const splitLabel = !split
+    ? hasSplit ? `Split evenly (${Object.keys(shares).length})` : "Split with…"
+    : split.mode === "simple" ? `Split evenly (${split.selected.length})` : split.unit === "shares" ? "Split by shares" : "Custom split";
   const payerIds = Object.keys(payers);
   const primaryPayer = payerIds.reduce((a, b) => ((payers[a] ?? 0) >= (payers[b] ?? 0) ? a : b), payerIds[0] ?? "");
 
@@ -177,6 +244,8 @@ export default function ExpenseComposer({
     const printed = typeof data.total_price === "number" && data.total_price > 0 ? data.total_price : undefined;
     setScanned({ items, adjustments: deriveScannedAdjustments(data), receiptTotal: printed });
     if (data.merchant && !title) setTitle(data.merchant);
+    const scannedCurrency = data.currency?.trim().toUpperCase();
+    if (isSupportedCurrency(scannedCurrency)) changeCurrency(scannedCurrency);
     setAi(null);
     setStage("assign");
   };
@@ -234,9 +303,14 @@ export default function ExpenseComposer({
           payers: payerIds.length > 1 ? payerIds.map((id) => ({ userId: id, amountPaid: payers[id] })) : undefined,
           groupId,
           transactionDate: date,
-          participants: Object.entries(shares).map(([userId, shareAmount]) => ({ userId, shareAmount })),
+          participants: Object.entries(shares).map(([userId, shareAmount]) => ({
+            userId,
+            shareAmount,
+            ...(!ai && split?.mode === "custom" && split.unit === "shares" && split.shares ? { shares: split.shares[userId] } : {}),
+          })),
           items,
           itemAssignments,
+          ...(foreign ? { currency, exchangeRate: rate } : {}),
         }),
       });
       const json = await res.json();
@@ -261,7 +335,8 @@ export default function ExpenseComposer({
   if (!user) return null;
 
   // ── Full-screen ItreAI steps, portalled out of PageSlider's transform ──
-  const overlay = (node: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(node, document.body));
+  const overlay = (node: React.ReactNode) =>
+    typeof document === "undefined" ? null : createPortal(<MoneyCurrency.Provider value={currency}>{node}</MoneyCurrency.Provider>, document.body);
   if (stage === "scan") return overlay(<ScanScreen onCancel={cancelScan} onNext={(f) => runScan(f)} sample={MOCK_SCAN_ENABLED} />);
   if (stage === "loading") {
     return overlay(
@@ -319,20 +394,30 @@ export default function ExpenseComposer({
     title.trim() ? null : "name",
     groupId ? null : "group",
     hasSplit ? null : "who's splitting",
+    rateOk ? null : "exchange rate",
   ].filter((m): m is string => !!m);
 
+  const rateHint = !foreign
+    ? null
+    : rateState.status === "loading"
+      ? "Getting today's rate…"
+      : !isValidRate(rate)
+        ? rateState.status === "failed" ? `No rate found. Type how many ${BASE_CURRENCY} 1 ${currency} is.` : "Required"
+        : `≈ ${formatMoney(amount * rate)} ${BASE_CURRENCY}${rateState.status === "fetched" && rateState.date ? ` · ECB rate on ${rateState.date}` : ""}`;
+
   return (
+    <MoneyCurrency.Provider value={currency}>
     <main className="ds-page min-h-full flex flex-col">
       {finishing && (
         <div className="flex items-center justify-between mt-2">
           <BackPill label="Back to ItreAI Expense" onClick={() => setStage("assign")} />
-          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-9 !text-[13px] !w-[84px]">Cancel</button>
+          <CancelButton onClick={cancel} />
         </div>
       )}
       <div className={`flex items-center justify-between ${finishing ? "mt-3 mb-3" : "mt-6 mb-5"}`}>
         <h1 className="ds-title">{heading}</h1>
         {!finishing && (
-          <button type="button" onClick={cancel} className="ds-btn ds-btn-ghost !h-10 !w-[124px] !text-[13px]">Cancel</button>
+          <CancelButton onClick={cancel} />
         )}
       </div>
 
@@ -361,17 +446,61 @@ export default function ExpenseComposer({
         </div>
       </div>
 
+      <div className="grid grid-cols-2 gap-3 mt-5">
+        <div>
+          <FieldLabel>Currency</FieldLabel>
+          {/* The native picker sits invisibly on top, so the closed field can
+              show just the code and symbol while the list names each one. */}
+          <label className={`ds-field relative w-full flex items-center gap-2 !pr-10 focus-within:border-[var(--ds-ink)] ${finishing ? "opacity-60" : ""}`}>
+            <span className="font-bold">{currency}</span>
+            <span className="min-w-0 text-[13px] text-[var(--ds-muted)] truncate">{CURRENCIES.find((c) => c.code === currency)?.name}</span>
+            <select
+              value={currency}
+              onChange={(e) => changeCurrency(e.target.value)}
+              disabled={finishing}
+              aria-label="Currency"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} · {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[var(--ds-muted)]" />
+          </label>
+        </div>
+        {foreign && (
+          <div>
+            <FieldLabel status={isValidRate(rate) ? "done" : "required"}>{`${BASE_CURRENCY} per 1 ${currency}`}</FieldLabel>
+            <input
+              value={rateText}
+              onChange={(e) => {
+                setRateText(e.target.value.replace(/[^\d.]/g, ""));
+                setRateState({ status: "typed" });
+              }}
+              inputMode="decimal"
+              placeholder={rateState.status === "loading" ? "…" : "0.00"}
+              aria-label={`Exchange rate, ${BASE_CURRENCY} per 1 ${currency}`}
+              className={`ds-field w-full tabular ${isValidRate(rate) ? "" : "ds-needs"}`}
+            />
+          </div>
+        )}
+      </div>
+      {rateHint && <p className="text-[11.5px] text-[var(--ds-muted)] mt-1.5 text-right" aria-live="polite">{rateHint}</p>}
+
       <div className="mt-6">
         <PaidSplitCard
           payerName={nameOf(primaryPayer || user.id)}
+          payerAvatarName={realName(primaryPayer || user.id)}
           payerCount={payerIds.length}
           onPayer={groupId ? () => setSheet("payer") : undefined}
           splitLabel={splitLabel}
           splitByAI={!!ai || (!!keptItems && !split)}
-          splitHint={ai ? "Tap to edit" : undefined}
+          splitHint={ai ? "Tap to edit" : hasSplit ? "Tap to change" : undefined}
           splitWarn={gapKind === "split"}
           splitNeeded={!hasSplit}
-          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map(nameOf)}
+          splitPeople={Object.keys(shares).sort((a, b) => (a === user.id ? -1 : b === user.id ? 1 : 0)).map((id) => ({ label: nameOf(id), name: realName(id) }))}
           lockedHint={groupId ? undefined : "Pick a group first to choose who paid and who's splitting"}
           onSplit={!groupId ? undefined : ai ? () => setStage("assign") : () => setSheet("split")}
         />
@@ -380,7 +509,7 @@ export default function ExpenseComposer({
       {ready && gapKind && (
         <div className="text-center mt-6">
           <p className="text-[13px] font-bold ds-neg">
-            {usd(gap)} of the {gapKind} is {gap > 0 ? "unaccounted" : "over"}. Fix it to save.
+            {formatMoney(gap, currency)} of the {gapKind} is {gap > 0 ? "unaccounted" : "over"}. Fix it to save.
           </p>
           <p className="text-[11.5px] text-[var(--ds-muted)] mt-1">
             Tap &quot;{gapKind === "split" ? (ai ? "Split by ItreAI" : splitLabel) : "Paid by"}&quot; to finish allocating.
@@ -453,6 +582,7 @@ export default function ExpenseComposer({
         }}
       />
     </main>
+    </MoneyCurrency.Provider>
   );
 }
 
@@ -469,6 +599,10 @@ function initialSplit(tx?: TransactionWithDetails): ShareResult | null {
   if (!tx || tx.items.length > 0) return null;
   const ids = tx.participants.map((p) => p.user.id);
   const values = Object.fromEntries(tx.participants.map((p) => [p.user.id, p.shareAmount]));
+  // Saved by shares: reopen in shares, even when the counts happen to be equal.
+  if (ids.length && tx.participants.every((p) => p.shares)) {
+    return { mode: "custom", selected: ids, values, unit: "shares", shares: Object.fromEntries(tx.participants.map((p) => [p.user.id, p.shares!])) };
+  }
   const even = evenShares(ids, tx.totalAmount);
   const isEven = ids.every((id) => Math.abs((even[id] ?? 0) - values[id]) < 0.011);
   return { mode: isEven ? "simple" : "custom", selected: ids, values };

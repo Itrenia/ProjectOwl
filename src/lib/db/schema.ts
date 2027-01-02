@@ -1,4 +1,4 @@
-import { pgTable, text, doublePrecision, integer, boolean, index, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, doublePrecision, integer, boolean, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Timestamps are stored as TEXT ("YYYY-MM-DD HH:MM:SS", UTC) to match the
@@ -44,11 +44,13 @@ export const groups = pgTable("groups", {
 
 // ── Group Members (user ↔ group edges) ──────────────────────────────
 export const groupMembers = pgTable("group_members", {
+  removedAt: text("removed_at"),
   id: text("id").primaryKey(),
   groupId: text("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
+  uniqueIndex("group_members_group_user_unique").on(t.groupId, t.userId),
   index("idx_group_members_group").on(t.groupId),
   index("idx_group_members_user").on(t.userId),
 ]);
@@ -84,6 +86,21 @@ export const activities = pgTable("activities", {
 ]);
 
 // ── Transactions ─────────────────────────────────────────────────────
+export const externalBatches = pgTable("external_batches", {
+  id: text("id").primaryKey(),
+  appId: text("app_id").notNull(),
+  batchId: text("batch_id").notNull(),
+  groupId: text("group_id").notNull().references(() => groups.id),
+  botUserId: text("bot_user_id").notNull().references(() => users.id),
+  requestHash: text("request_hash").notNull(),
+  entryCount: integer("entry_count").notNull(),
+  createdAt: text("created_at").notNull(),
+  reversedAt: text("reversed_at"),
+}, (t) => [
+  uniqueIndex("external_batch_per_app").on(t.appId, t.batchId),
+  index("external_batches_group").on(t.groupId),
+]);
+
 export const transactions = pgTable("transactions", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
@@ -91,7 +108,14 @@ export const transactions = pgTable("transactions", {
   // "payment" = a direct user→user payment: paid_by pays the sole
   // participant, which reduces what the payer owes them.
   type: text("type").notNull().default("expense"),
-  totalAmount: doublePrecision("total_amount").notNull(),
+  totalAmount: doublePrecision("total_amount").notNull(), // always base currency (SGD)
+  // Multi-currency (#141): set only when the expense was entered in another
+  // currency. total_amount and every share/payer amount are then the
+  // converted base-currency figures; original_amount is what was entered and
+  // exchange_rate is base units per 1 unit of `currency`. Null = base currency.
+  currency: text("currency"),
+  originalAmount: doublePrecision("original_amount"),
+  exchangeRate: doublePrecision("exchange_rate"),
   paidByUserId: text("paid_by_user_id").notNull().references(() => users.id),
   groupId: text("group_id").references(() => groups.id), // nullable in DB, required by the API
   transactionDate: text("transaction_date").notNull(),
@@ -99,8 +123,13 @@ export const transactions = pgTable("transactions", {
   receiptImage: text("receipt_image"), // base64 or path
   createdAt: text("created_at").default(textTimestamp()).notNull(),
   updatedAt: text("updated_at").default(textTimestamp()).notNull(),
+  externalBatchId: text("external_batch_id").references(() => externalBatches.id),
+  externalAppId: text("external_app_id"),
+  externalReference: text("external_reference"),
   isDeleted: boolean("is_deleted").notNull().default(false), // soft delete — row kept for ledger history
 }, (t) => [
+  uniqueIndex("external_reference_per_app").on(t.externalAppId, t.externalReference),
+  index("transactions_external_batch").on(t.externalBatchId),
   index("idx_transactions_paid_by").on(t.paidByUserId),
   index("idx_transactions_date").on(t.transactionDate),
   index("idx_transactions_group").on(t.groupId),
@@ -128,6 +157,8 @@ export const participants = pgTable("participants", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id),
   shareAmount: doublePrecision("share_amount").notNull(), // dollar amount of this share
+  shares: integer("shares"), // whole-number share count when split by shares; null for every other split
+  originalShareAmount: doublePrecision("original_share_amount"), // share in the transaction's own currency; null when it is the base
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
   index("idx_participants_transaction").on(t.transactionId),
@@ -148,6 +179,7 @@ export const transactionPayers = pgTable("transaction_payers", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id),
   amountPaid: doublePrecision("amount_paid").notNull(),
+  originalAmountPaid: doublePrecision("original_amount_paid"), // in the transaction's own currency; null when it is the base
   createdAt: text("created_at").default(textTimestamp()).notNull(),
 }, (t) => [
   index("idx_transaction_payers_transaction").on(t.transactionId),

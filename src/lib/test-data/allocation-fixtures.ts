@@ -21,6 +21,11 @@ export interface AllocationFixture {
   items: AllocItem[];
   /** Per-unit user assignment. */
   unitState: UnitState;
+  /**
+   * Assign-screen taps replayed through `toggleAssignees` on top of
+   * `unitState`, in order: the unit keys tapped and who was selected.
+   */
+  taps?: { keys: string[]; people: string[] }[];
   /** Signed tax (+) / discount (−) spread over the receipt. Defaults to 0. */
   adjustment?: number;
   /** Expected per-user totals after allocation (the prefilled custom split). */
@@ -142,6 +147,46 @@ export const ALLOCATION_FIXTURES: AllocationFixture[] = [
     ],
     unitState: { [unitKey(0, 0)]: [A] },
     expectedTotals: { [A]: 12 },
+  },
+  {
+    // Multiselect: You, Alex and Ben selected, one tap on the fries splits
+    // them three ways; a second tap with You and Alex still on the burger
+    // shares it between just those two.
+    name: "multiselect-one-tap-shares",
+    description: "Three people selected, one tap on $9 fries → $3 each; burger tapped for two → $7 each.",
+    items: [
+      { nm: "Shared fries", price: 9 },
+      { nm: "Burger", price: 14 },
+    ],
+    unitState: {},
+    taps: [
+      { keys: [unitKey(0, 0)], people: [A, B, C] },
+      { keys: [unitKey(1, 0)], people: [A, B] },
+    ],
+    expectedTotals: { [A]: 10, [B]: 10, [C]: 3 },
+  },
+  {
+    // Tapping again with the same people selected takes them all off, but
+    // leaves someone who was already on the unit (Ben) in place.
+    name: "multiselect-tap-again-removes",
+    description: "Ben on a $12 dish; You+Alex tap on then off → Ben keeps all $12.",
+    items: [{ nm: "Dumplings", price: 12 }],
+    unitState: { [unitKey(0, 0)]: [C] },
+    taps: [
+      { keys: [unitKey(0, 0)], people: [A, B] },
+      { keys: [unitKey(0, 0)], people: [A, B] },
+    ],
+    expectedTotals: { [C]: 12 },
+  },
+  {
+    // One of the selected is already on: the tap adds the rest rather than
+    // removing anyone. Whole-item tap on a qty-2 item hits both units.
+    name: "multiselect-partial-overlap-adds",
+    description: "You already on a 2× $20 item; You+Alex tap the whole item → $10 each.",
+    items: [{ nm: "Beer", price: 20, cnt: 2 }],
+    unitState: { [unitKey(0, 0)]: [A] },
+    taps: [{ keys: [unitKey(0, 0), unitKey(0, 1)], people: [A, B] }],
+    expectedTotals: { [A]: 10, [B]: 10 },
   },
   {
     name: "partial-unassigned",

@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckIcon, LockIcon, SparkleIcon } from "../ui/icons";
-import { PersonAvatar, usd } from "../ui/kit";
+import { CheckIcon, ChevronDown, LockIcon, SparkleIcon } from "../ui/icons";
+import { PersonAvatar, useMoney } from "../ui/kit";
 
 /**
  * The big AMOUNT card. `onTap` makes it a button (opens the calculator).
@@ -21,13 +21,14 @@ export function AmountCard({
   onTap?: () => void;
   needed?: boolean;
 }) {
+  const money = useMoney();
   const body = (
     <>
       <p className="text-[11px] font-bold tracking-wide text-[var(--ds-muted)]">
         AMOUNT{needed && <RequiredTag className="ml-2 align-middle" />}
       </p>
       <p className={`text-[48px] font-bold leading-tight tabular ${amount > 0 ? "" : "opacity-40"}`} data-money>
-        {usd(amount)}
+        {money(amount)}
       </p>
       <p className={`text-[12px] ${needed ? "font-bold" : ""} ${hintTone || (needed ? "" : "text-[var(--ds-muted)]")}`}>{hint}</p>
     </>
@@ -67,6 +68,7 @@ export function FieldLabel({ children, status }: { children: ReactNode; status?:
 /** "Paid by [You] and [Split evenly (4)]" card. */
 export function PaidSplitCard({
   payerName,
+  payerAvatarName,
   payerCount,
   onPayer,
   splitLabel,
@@ -79,6 +81,8 @@ export function PaidSplitCard({
   onSplit,
 }: {
   payerName: string;
+  /** Real name for the avatar initial when payerName is "You". */
+  payerAvatarName?: string;
   payerCount: number;
   onPayer?: () => void;
   splitLabel: string;
@@ -87,8 +91,8 @@ export function PaidSplitCard({
   splitWarn?: boolean;
   /** No split chosen yet: outline the split chip as the next thing to fill. */
   splitNeeded?: boolean;
-  /** Names of everyone in the split, shown on the chip once there is one. */
-  splitPeople?: string[];
+  /** Everyone in the split: label for the text ("You"), name for the avatar. */
+  splitPeople?: { label: string; name: string }[];
   /** Set when both chips are unusable; shown under the card with a lock. */
   lockedHint?: string;
   onSplit?: () => void;
@@ -102,7 +106,7 @@ export function PaidSplitCard({
     <div className="flex items-center gap-3">
       <span className="text-[12px] text-[var(--ds-muted)]">Paid by</span>
       <button type="button" onClick={onPayer} disabled={!onPayer} className={`${chip} gap-2 pl-1.5 pr-4`}>
-        <PersonAvatar name={payerName} size={28} />
+        <PersonAvatar name={payerAvatarName ?? payerName} size={28} />
         <span className="text-[12.5px] font-bold">
           {payerName}
           {payerCount > 1 ? ` +${payerCount - 1}` : ""}
@@ -125,21 +129,27 @@ export function PaidSplitCard({
             </span>
           </span>
         ) : (
-          <span className="text-[12.5px] font-bold">{splitLabel}</span>
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="text-center leading-tight min-w-0">
+              <span className="block text-[12.5px] font-bold truncate">{splitLabel}</span>
+              {splitHint && <span className="block text-[9.5px] text-[rgb(31_31_31/0.6)]">{splitHint}</span>}
+            </span>
+            {onSplit && <ChevronDown size={14} strokeWidth={2.4} className="shrink-0 text-[rgb(31_31_31/0.55)]" />}
+          </span>
         )}
       </button>
     </div>
     {people && (
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[var(--ds-field-stroke)]">
         <span className="flex shrink-0">
-          {splitPeople.slice(0, 4).map((n, k) => (
-            <span key={`${n}-${k}`} className={k ? "-ml-2" : ""}>
-              <PersonAvatar name={n} size={22} />
+          {splitPeople.slice(0, 4).map((p, k) => (
+            <span key={`${p.name}-${k}`} className={k ? "-ml-2" : ""}>
+              <PersonAvatar name={p.name} size={22} />
             </span>
           ))}
         </span>
         <span className="text-[12px] text-[var(--ds-muted)] min-w-0 truncate">
-          Split between <span className="font-bold text-[var(--ds-ink)]">{nameList(splitPeople, 3)}</span>
+          Split between <span className="font-bold text-[var(--ds-ink)]">{nameList(splitPeople.map((p) => p.label), 3)}</span>
         </span>
       </div>
     )}

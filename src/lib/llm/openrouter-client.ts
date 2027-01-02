@@ -53,6 +53,7 @@ const RECEIPT_JSON_SCHEMA = {
     service_price: { type: "number" },
     discount_price: { type: "number" },
     total_price: { type: "number" },
+    currency: { type: "string" },
   },
   required: [
     "menu",
@@ -61,6 +62,7 @@ const RECEIPT_JSON_SCHEMA = {
     "service_price",
     "discount_price",
     "total_price",
+    "currency",
   ],
   additionalProperties: false,
 } as const;

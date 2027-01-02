@@ -49,6 +49,30 @@ export interface AllocationResult {
 export const unitKey = (itemIndex: number, unitIndex: number) =>
   `${itemIndex}:${unitIndex}`;
 
+/**
+ * One tap on the assign screen with several people selected. If every
+ * selected person is already on every tapped unit, the tap takes them all
+ * off; otherwise it puts any missing ones on. Anyone else on a unit is left
+ * alone. Returns a new state; `computeAllocation` then splits each unit
+ * evenly between whoever is on it.
+ */
+export function toggleAssignees(
+  unitState: UnitState,
+  keys: string[],
+  people: string[]
+): UnitState {
+  if (keys.length === 0 || people.length === 0) return unitState;
+  const allOn = keys.every((k) => people.every((p) => (unitState[k] ?? []).includes(p)));
+  const next = { ...unitState };
+  for (const k of keys) {
+    const cur = next[k] ?? [];
+    next[k] = allOn
+      ? cur.filter((x) => !people.includes(x))
+      : [...cur, ...people.filter((p) => !cur.includes(p))];
+  }
+  return next;
+}
+
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /**

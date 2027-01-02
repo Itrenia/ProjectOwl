@@ -255,7 +255,8 @@ input[type="submit"] {
     transform 260ms cubic-bezier(0.18, 0.9, 0.28, 1.22),
     filter 260ms ease-out,
     color 180ms ease-out,
-    background-color 180ms ease-out;
+    background-color 180ms ease-out,
+    opacity 150ms ease-out;
   -webkit-tap-highlight-color: transparent;
 }
 .pressable:active {
@@ -273,7 +274,8 @@ input[type="submit"] {
     transform 260ms cubic-bezier(0.18, 0.9, 0.28, 1.22),
     filter 260ms ease-out,
     color 180ms ease-out,
-    background-color 180ms ease-out;
+    background-color 180ms ease-out,
+    opacity 150ms ease-out;
 }
 .pressable-sm:active {
   transform: scale(0.92);
@@ -288,7 +290,8 @@ input[type="submit"] {
     transform 260ms cubic-bezier(0.18, 0.9, 0.28, 1.22),
     filter 260ms ease-out,
     box-shadow 260ms ease-out,
-    background-color 180ms ease-out;
+    background-color 180ms ease-out,
+    opacity 150ms ease-out;
 }
 .pressable-cta:active {
   transform: translateY(1.5px) scale(0.985);
@@ -396,6 +399,22 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* The page scrollers never show a scroll bar (#124). On desktop the bar sat
+   on the window's far right edge, away from the phone-width column. Wheel,
+   trackpad, keyboard and touch scrolling are unaffected. html is the
+   document scroller on pushed pages; .page-slide is each swipe tab's pane. */
+html,
+body,
+.page-slide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.page-slide::-webkit-scrollbar {
+  display: none;
 }
 
 /* Animations */
@@ -765,10 +784,13 @@ main {
 
 /* Page slider container styles */
 .page-slider-container main {
-  height: 100%;
-  /* No min-height here: the pane is already shorter than the viewport (it
-     clears the status bar and the nav island), so forcing a min-height of
-     100vh made every page rubber-scroll even when its content fit (#67). */
+  /* Grow with the content. A fixed height: 100% let long pages overflow
+     <main>, and the pane's nav-clearance padding then sat after main's box
+     instead of after the content, so the last rows stayed under the nav.
+     min-height is 100% of the pane (not 100vh), so short pages still don't
+     rubber-scroll (#67). */
+  height: auto;
+  min-height: 100%;
 }
 
 .page-slider-container {
@@ -787,6 +809,17 @@ main {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+}
+
+/* Divider between swiped pages (#75). Each page after the first draws a
+   hairline and a soft shadow just inside its left edge, so two pages
+   mid-swipe don't merge into one. Inset, so nothing spills onto the page
+   on screen at rest: the edge only comes into view while the track moves.
+   Box-shadow takes no layout space and stays put while the page scrolls. */
+.page-slide + .page-slide {
+  box-shadow:
+    inset 1px 0 0 var(--color-hairline),
+    inset 12px 0 12px -12px rgb(0 0 0 / 0.22);
 }
 
 
@@ -1071,6 +1104,20 @@ body::before {
 .ds-row-selected {
   background: var(--ds-selected);
 }
+/* Pickable rows (Split with / Paid by): white cards on Cream, raised navy
+   rows on Night, with a hairline that reads on either ground. */
+.ds-option-row {
+  border-color: rgb(31 31 31 / 0.08);
+}
+.ds-option-row:not(.ds-row-selected) {
+  background: rgb(255 255 255 / 0.7);
+}
+:root[data-theme="dark"] .ds-option-row {
+  border-color: var(--ds-card-stroke);
+}
+:root[data-theme="dark"] .ds-option-row:not(.ds-row-selected) {
+  background: var(--ds-row);
+}
 .ds-field {
   background: var(--ds-field);
   border: 1px solid var(--ds-field-stroke);
@@ -1114,6 +1161,62 @@ body::before {
   cursor: not-allowed;
 }
 
+/* Pointer cursor on everything clickable. Tailwind v4's preflight resets
+   buttons to the default arrow, so clickable things didn't look clickable on
+   desktop. Kept in the base layer so a component's own cursor-* utility (or
+   .ds-locked above, which is unlayered) still wins. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  [role="link"],
+  a[href],
+  summary,
+  select:not(:disabled),
+  label:has(> input:is([type="checkbox"], [type="radio"]):not(:disabled)),
+  input:is([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]):not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Hover on desktop: anything clickable fades slightly. Opacity rather than
+     a colour or brightness shift because it reads the same on every kind of
+     control (ink pill, glass chip, bare text link, whole-row button) in both
+     themes: the light-mode primary is near-black, which brightness can't
+     darken. Mouse only: touch browsers keep :hover stuck after a tap, so
+     phones get just the :active press. Skipped where a click does nothing
+     (current nav tab, selected tab or segment) and on anything opted out
+     with .no-hover. */
+  @media (hover: hover) and (pointer: fine) {
+    :is(
+      button:not(:disabled),
+      [role="button"]:not([aria-disabled="true"]),
+      [role="tab"]:not([aria-disabled="true"]),
+      [role="switch"]:not([aria-disabled="true"]),
+      a[href],
+      summary
+    ):not([aria-current="page"], [aria-selected="true"], .ds-segment > [aria-pressed="true"], .ds-locked, .no-hover) {
+      transition: opacity 150ms ease-out;
+    }
+    :is(
+      button:not(:disabled),
+      [role="button"]:not([aria-disabled="true"]),
+      [role="tab"]:not([aria-disabled="true"]),
+      [role="switch"]:not([aria-disabled="true"]),
+      a[href],
+      summary
+    ):not([aria-current="page"], [aria-selected="true"], .ds-segment > [aria-pressed="true"], .ds-locked, .no-hover):hover {
+      opacity: 0.78;
+    }
+  }
+}
+
 .ds-btn {
   display: inline-flex;
   align-items: center;
@@ -1121,7 +1224,7 @@ body::before {
   gap: 8px;
   font-weight: 700;
   white-space: nowrap;
-  transition: transform 200ms ease, filter 200ms ease, background-color 160ms ease;
+  transition: transform 200ms ease, filter 200ms ease, background-color 160ms ease, opacity 150ms ease-out;
 }
 .ds-btn:active:not(:disabled) {
   transform: scale(0.97);

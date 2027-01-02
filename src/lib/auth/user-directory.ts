@@ -1,4 +1,5 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { notLike } from "drizzle-orm";
+import { isNull, and, eq, inArray, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "@/lib/db/schema";
 import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
@@ -6,7 +7,7 @@ import { publicUserColumns, type PublicUser } from "@/lib/db/public-user";
 /** Self, friends and groupmates: the people `userId` is already connected to. */
 function connectedTo<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, userId: string) {
   const myGroups = db.select({ id: schema.groupMembers.groupId }).from(schema.groupMembers)
-    .where(eq(schema.groupMembers.userId, userId));
+    .where(and(eq(schema.groupMembers.userId, userId), isNull(schema.groupMembers.removedAt)));
   const groupmates = db.select({ id: schema.groupMembers.userId }).from(schema.groupMembers)
     .where(inArray(schema.groupMembers.groupId, myGroups));
   const friends = db.select({ id: schema.friendships.friendId }).from(schema.friendships)
@@ -20,6 +21,7 @@ export async function visibleUsers<T extends PgQueryResultHKT>(
 ): Promise<PublicUser[]> {
   return db.select(publicUserColumns).from(schema.users).where(and(
     connectedTo(db, userId),
+    notLike(schema.users.email, "%@bots.invalid"),
     requestedId ? eq(schema.users.id, requestedId) : undefined,
   ));
 }

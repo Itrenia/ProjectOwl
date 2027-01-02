@@ -7,7 +7,7 @@
  * in-memory. Used by both the CLI (`npm run test:allocation`) and the debug
  * API endpoint.
  */
-import { computeAllocation } from "../allocation";
+import { computeAllocation, toggleAssignees } from "../allocation";
 import { deriveScannedAdjustments, lineAmount } from "../adjustments";
 import {
   ALLOCATION_FIXTURES,
@@ -44,9 +44,13 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 function runCase(fixture: AllocationFixture): CaseResult {
   const adjustment = fixture.adjustment ?? 0;
+  const unitState = (fixture.taps ?? []).reduce(
+    (state, tap) => toggleAssignees(state, tap.keys, tap.people),
+    fixture.unitState
+  );
   const { assignmentsByItem, totals, unassignedUnits } = computeAllocation(
     fixture.items,
-    fixture.unitState,
+    unitState,
     adjustment
   );
   const checks: CheckResult[] = [];
@@ -93,7 +97,7 @@ function runCase(fixture: AllocationFixture): CaseResult {
     const unitPrice = item.price / cnt;
     let assignedUnits = 0;
     for (let u = 0; u < cnt; u++) {
-      if ((fixture.unitState[`${i}:${u}`] ?? []).length > 0) assignedUnits++;
+      if ((unitState[`${i}:${u}`] ?? []).length > 0) assignedUnits++;
     }
     const expectedItemSum = round2(assignedUnits * unitPrice);
     const gotItemSum = round2(
@@ -122,7 +126,7 @@ function runCase(fixture: AllocationFixture): CaseResult {
       const unitPrice = item.price / cnt;
       let assignedUnits = 0;
       for (let u = 0; u < cnt; u++) {
-        if ((fixture.unitState[`${i}:${u}`] ?? []).length > 0) assignedUnits++;
+        if ((unitState[`${i}:${u}`] ?? []).length > 0) assignedUnits++;
       }
       return sum + assignedUnits * unitPrice;
     }, 0)

@@ -31,9 +31,9 @@ export default function SettleTab({
     return (
       <li key={`${t.from}-${t.to}`} className="ds-card !rounded-[18px] flex items-center gap-3 p-3">
         <span className="flex items-center gap-1 shrink-0">
-          <PersonAvatar name={from} size={40} />
+          <PersonAvatar name={t.fromUser.name} size={40} />
           <span className="text-[var(--ds-muted)] text-[15px]">→</span>
-          <PersonAvatar name={t.toUser.id === meId ? "You" : t.toUser.name} size={40} />
+          <PersonAvatar name={t.toUser.name} size={40} />
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-[13.5px] font-bold truncate">
@@ -41,7 +41,9 @@ export default function SettleTab({
           </span>
           <span className={`block text-[13.5px] font-bold tabular ${tone === "neg" ? "ds-neg" : tone === "pos" ? "ds-pos" : ""}`}>{usd(t.amount)}</span>
         </span>
-        {mine && (
+        {t.fromUser.removedAt || t.toUser.removedAt ? (
+          <span className="text-xs text-[var(--ds-muted)]">Removed · Restore to settle</span>
+        ) : mine && (
           <button
             type="button"
             onClick={() => onSettle({ fromUser: t.fromUser, toUser: t.toUser, amount: t.amount, groupId: group.id })}

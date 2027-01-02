@@ -1,3 +1,4 @@
+import { configuredBots } from "@/lib/auth/payment-apps";
 import { NextRequest, NextResponse } from "next/server";
 import { getUsers, getUser, createUser } from "@/lib/actions/users";
 import { getCurrentUser } from "@/lib/auth";
@@ -40,7 +41,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, data: user });
     }
 
-    const users = visible ?? await getUsers();
+    const botIds = new Set(configuredBots().map(bot => bot.botUserId));
+    const users = (visible ?? (await getUsers()).filter(u => !u.email.endsWith("@bots.invalid")))
+      .filter(u => !botIds.has(u.id));
     return NextResponse.json({ success: true, data: users });
   } catch (err) {
     console.error("GET /api/users error:", err);

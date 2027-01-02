@@ -34,6 +34,9 @@ export const ReceiptExtractionResultSchema = z.object({
   service_price: z.number().nonnegative().optional(),
   discount_price: z.number().nonnegative().optional(),
   total_price: z.number().nonnegative(),
+  /** ISO 4217 code the receipt is priced in ("" when the model can't tell).
+   *  Only used to preselect the composer's currency (#141). */
+  currency: z.string().max(8).optional(),
 });
 
 export type ReceiptExtractionResult = z.infer<

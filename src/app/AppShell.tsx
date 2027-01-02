@@ -6,14 +6,16 @@ import DraftLeaveGuard from "@/components/DraftLeaveGuard";
 import LoginScreen from "@/components/LoginScreen";
 import PageSlider from "@/components/PageSlider";
 import OfflineBanner from "@/components/OfflineBanner";
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { fetchSessionUser, type SessionUser } from "@/lib/session";
+import { fetchSessionUser, getSessionUser, type SessionUser } from "@/lib/session";
 import { startThemeSync } from "@/lib/theme";
 
 /**
- * App shell wrapper: resolves the server-verified session before rendering
- * any page (and warms the sessionStorage cache that getSessionUser() reads).
+ * App shell wrapper: decides between the app and the login screen. With a user
+ * already cached in sessionStorage, pages render straight away and the session
+ * is verified in the background; with nothing cached, pages wait for that check
+ * (which also warms the cache getSessionUser() reads).
  * Signed out → LoginScreen (seeded-user picker in mock mode, Google OAuth in
  * supabase mode). Shows BottomNav on all authenticated pages and DebugMenu
  * (🐛) when in test mode (NEXT_PUBLIC_DEBUG_UI=true).
@@ -31,6 +33,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
+    // Read in an effect, not in useState: the server has no sessionStorage, so
+    // starting from the cached user would mismatch on hydration.
+    const cached = getSessionUser();
+    if (cached) {
+      setUser(cached);
+      setReady(true);
+    }
     fetchSessionUser()
       .then(setUser)
       .finally(() => setReady(true));
@@ -92,8 +101,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const mainPages = ["/", "/groups", "/transactions/new", "/activity", "/settings"];
   const isMainPage = mainPages.includes(pathname);
 
+  // Keyed by user: pages read the cached user once on mount, so if the check
+  // finds a different account signed in, they have to start over as that one.
   return (
-    <>
+    <Fragment key={user.id}>
       <OfflineBanner />
 
       {isMainPage ? (
@@ -104,6 +115,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <BottomNav />
       <DraftLeaveGuard />
       <DebugMenu />
-    </>
+    </Fragment>
   );
 }

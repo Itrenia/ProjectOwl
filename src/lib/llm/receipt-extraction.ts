@@ -55,6 +55,9 @@ Rules:
 - If a field is not present on the receipt, omit it or return 0 - do not estimate or
   back-calculate a value that isn't printed.
 - Do not invent items or amounts that aren't visibly on the receipt.
+- currency = the ISO 4217 code the receipt is priced in (e.g. SGD, JPY, MYR, THB, USD),
+  judged from the printed symbol or code, the address, or the language. A bare "$" with
+  nothing else pointing elsewhere is SGD. If you can't tell, return "".
 `;
 
 // The provider transcribes signed deductions. The application schema remains
