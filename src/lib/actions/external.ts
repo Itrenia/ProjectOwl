@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { identifier } from "@/lib/auth/payment-apps";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/lib/db";
@@ -11,13 +11,14 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Batch = typeof batches.$inferSelect;
 export type Integration = { appId: string; botUserId: string };
 export { identifier } from "@/lib/auth/payment-apps";
+export const telegramUserId = z.string().regex(/^[1-9][0-9]{0,19}$/);
 export const batchInput = z.object({
   batchId: identifier,
   groupId: identifier,
   description: z.string().trim().min(1).max(200),
   transactions: z.array(z.object({
     referenceId: identifier,
-    telegramUserId: z.string().regex(/^[1-9][0-9]{0,19}$/),
+    telegramUserId,
     type: z.enum(["CREDIT_USER", "DEBIT_USER"]),
     amountCents: z.number().int().positive().max(100_000_000),
   }).strict()).min(2).max(500),
@@ -36,6 +37,18 @@ async function requireActiveBot(tx: Tx, app: Integration, groupId: string) {
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, app.botUserId),
       isNull(groupMembers.removedAt))).for("share");
   if (!bot) throw new BatchError(403, [{ code: "BOT_NOT_ACTIVE_IN_GROUP" }]);
+}
+
+export async function checkMembership(app: Integration, groupId: string, telegramId: string) {
+  return getDb().transaction(async tx => {
+    await requireActiveBot(tx, app, groupId);
+    const [member] = await tx.select({ id: groupMembers.id }).from(groupMembers)
+      .innerJoin(users, eq(users.id, groupMembers.userId))
+      .where(and(eq(groupMembers.groupId, groupId), isNull(groupMembers.removedAt),
+        eq(users.telegramId, telegramId), ne(users.id, app.botUserId)))
+      .limit(1);
+    return { isMember: !!member };
+  });
 }
 
 async function result(tx: Tx, batch: Batch) {

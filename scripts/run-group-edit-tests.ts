@@ -24,6 +24,7 @@ import { acceptGroupInvite, createGroupInvite, getInvitePreview } from "../src/l
 import { getActivitiesForUser, logActivity } from "../src/lib/actions/activities";
 
 import { createHash, randomBytes } from "node:crypto";
+import { GET as checkMember } from "../src/app/api/external/v1/groups/[groupId]/membership/route";
 import { POST as submit } from "../src/app/api/external/v1/transactions/batch/route";
 import { POST as reverse } from "../src/app/api/external/v1/transactions/batches/[batchId]/reverse/route";
 import { deleteTransaction } from "../src/lib/actions/transactions";
@@ -420,4 +421,40 @@ test("bot provisioning refuses an existing human account", async () => {
   assert.equal(await addPaymentBot(id, A, "test"), "conflict");
   assert.equal(await areGroupMembers(id, [B]), false);
   delete process.env.OWL_PAYMENT_APPS;
+});
+
+test("membership is scoped to the active integration bot and active Telegram member", async () => {
+  const { groupId } = await setupExternal();
+  const lookup = (id: string, query: string, secret = token) => checkMember(
+    new Request("https://example.invalid/api/external/v1/groups/" + id + "/membership?" + query,
+      { headers: { Authorization: "Bearer " + secret } }),
+    { params: Promise.resolve({ groupId: id }) },
+  );
+  const query = "telegramUserId=2";
+  const member = async (id: string, user: string, expected: boolean) => {
+    const res = await lookup(id, "telegramUserId=" + user);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(await res.json(), { success: true, data: { isMember: expected } });
+  };
+  assert.equal((await lookup(groupId, query, "x".repeat(64))).status, 401);
+  assert.equal((await lookup("bad!", query)).status, 400);
+  for (const invalid of ["", "telegramUserId=-1", "telegramUserId=1.5", query + "&" + query]) {
+    assert.equal((await lookup(groupId, invalid)).status, 400);
+  }
+  await member(groupId, "2", true);
+  await member(groupId, "3", false);
+  await member(groupId, "999999999999", false);
+  const other = await createGroup("Other", A, [C]);
+  await member(other.id, "2", false);
+  await removeGroupMember(groupId, B, A);
+  await member(groupId, "2", false);
+  await addGroupMembers(groupId, [B], A);
+  await member(groupId, "2", true);
+  await removeGroupMember(groupId, C, A);
+  for (const id of [groupId, "missing"]) {
+    const denied = await lookup(id, query);
+    assert.equal(denied.status, 403);
+    assert.deepEqual(await denied.json(), { success: false, errors: [{ code: "BOT_NOT_ACTIVE_IN_GROUP" }] });
+  }
 });

@@ -29,6 +29,23 @@ App IDs are case-sensitive and must stay stable for retries and reversals. Keep 
 
 Use `itrePredict` as the app ID. Copy the existing `OWL_ITREPREDICT_BOT_USER_ID` value into `botUserId` and `OWL_ITREPREDICT_KEY_SHA256` into `apiKeyHash`. The legacy variables are used only when `OWL_PAYMENT_APPS` is absent. Remove them after migration to prevent accidentally re-enabling the old credential.
 
+## Check active membership
+
+From the integrating backend, call
+`GET /projectowl/api/external/v1/groups/{groupId}/membership?telegramUserId=123456`
+with `Authorization: Bearer <OWL_API_KEY>`. Use the Owl group ID and the signed-in user's
+verified Telegram ID. Keep the key on the server. The key determines which bot must be active.
+
+- **200** returns `{"success":true,"data":{"isMember":true}}` for an active member. Removed, absent
+  and unknown users return the same shape with `false`.
+- **400** indicates an invalid group ID or a missing, repeated or invalid Telegram user ID.
+- **401** indicates missing or invalid integration credentials.
+- **403** indicates the bot has no active membership, including an unknown group.
+
+Only allow the action on a successful response with `data.isMember === true`. Check again
+when the user submits an action. The response is a snapshot and must not be cached.
+This endpoint does not change the batch API's handling of removed members.
+
 ## Submit
 
 POST `/projectowl/api/external/v1/transactions/batch` with Content-Type application/json. Omit /projectowl on a deployment with no base path.
